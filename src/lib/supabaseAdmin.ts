@@ -1,3 +1,4 @@
+import { fetchSupabaseInternally } from "@/lib/supabase/internal-fetch";
 import { createClient } from "@supabase/supabase-js";
 
 function getSupabaseAdminEnv() {
@@ -16,6 +17,7 @@ function getSupabaseAdminEnv() {
 export function createSupabaseAdminClient() {
   const { supabaseUrl, serviceRoleKey } = getSupabaseAdminEnv();
   return createClient(supabaseUrl, serviceRoleKey, {
+    global: { fetch: fetchSupabaseInternally },
     auth: {
       autoRefreshToken: false,
       persistSession: false,

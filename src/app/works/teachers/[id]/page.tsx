@@ -2,17 +2,18 @@ import { getTeacherWorkById } from "@/lib/supabase/queries";
 import TeacherWorkDetailPage from "@/frontend/public/works/TeacherWorkDetailPage";
 
 type Props = {
-  params: { id: string };
+  params: Promise<{ id: string }>;
 };
 
 export async function generateMetadata({ params }: Props) {
-  const work = await getTeacherWorkById(params.id).catch(() => null);
+  const routeParams = await params;
+  const work = await getTeacherWorkById(routeParams.id).catch(() => null);
   return {
     title: work ? `${work.title} | ผลงานอาจารย์` : "ผลงานอาจารย์",
     description: work?.description ?? "รายละเอียดผลงานอาจารย์ สาขาเทคโนโลยีสารสนเทศ RMUTT",
   };
 }
 
-export default function Page(props: Props) {
-  return <TeacherWorkDetailPage {...props} />;
+export default async function Page({ params }: Props) {
+  return <TeacherWorkDetailPage params={await params} />;
 }

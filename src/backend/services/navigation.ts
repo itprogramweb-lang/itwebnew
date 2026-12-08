@@ -136,7 +136,7 @@ export function buildNavigationTree(items: NavigationItem[]): NavigationTreeItem
 }
 
 export async function getPublicNavigationItems(location?: NavigationLocation) {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   let query = supabase.from("navigation_items").select("*").eq("is_active", true);
   if (location === "both") {
     query = query.eq("location", location);

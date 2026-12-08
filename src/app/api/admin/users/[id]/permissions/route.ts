@@ -267,8 +267,9 @@ async function insertAuditLog(
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const auth = await requirePermissionManager(request);
   if (auth.error) return auth.error;
 
@@ -276,7 +277,7 @@ export async function GET(
   if (adminResult.error) return adminResult.error;
   const admin = adminResult.admin;
 
-  const targetResult = await getTargetProfile(admin, params.id);
+  const targetResult = await getTargetProfile(admin, id);
   if (targetResult.error) {
     return NextResponse.json({ error: "ไม่สามารถโหลดผู้ใช้งานได้" }, { status: 500 });
   }
@@ -284,7 +285,7 @@ export async function GET(
     return NextResponse.json({ error: "ไม่พบบัญชีผู้ใช้" }, { status: 404 });
   }
 
-  const overrideResult = await loadUserPermissionOverridesResult(params.id);
+  const overrideResult = await loadUserPermissionOverridesResult(id);
   const warning = overrideResult.unavailable
     ? "permission override table is not available; using role-based permissions"
     : undefined;
@@ -296,8 +297,9 @@ export async function GET(
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const auth = await requirePermissionManager(request);
   if (auth.error) return auth.error;
 
@@ -305,7 +307,7 @@ export async function PATCH(
   if (adminResult.error) return adminResult.error;
   const admin = adminResult.admin;
 
-  const targetResult = await getTargetProfile(admin, params.id);
+  const targetResult = await getTargetProfile(admin, id);
   if (targetResult.error) {
     return NextResponse.json({ error: "ไม่สามารถโหลดผู้ใช้งานได้" }, { status: 500 });
   }
@@ -333,7 +335,7 @@ export async function PATCH(
   if ("error" in validation) return validation.error;
   const { overrides } = validation;
 
-  const isSelfUpdate = auth.requester.id === params.id;
+  const isSelfUpdate = auth.requester.id === id;
   if (
     isSelfUpdate &&
     overrides.some(
@@ -349,7 +351,7 @@ export async function PATCH(
     );
   }
 
-  const previousResult = await readStoredOverrides(admin, params.id);
+  const previousResult = await readStoredOverrides(admin, id);
   if (previousResult.error) {
     return NextResponse.json(
       { error: PERMISSION_TABLE_UNAVAILABLE },
@@ -360,7 +362,7 @@ export async function PATCH(
 
   const replaceResult = await replaceOverrides(
     admin,
-    params.id,
+    id,
     auth.requester.id,
     overrides,
     previousOverrides
@@ -375,7 +377,7 @@ export async function PATCH(
 
   const auditError = await insertAuditLog(
     admin,
-    params.id,
+    id,
     auth.requester.id,
     previousOverrides.length,
     overrides.length

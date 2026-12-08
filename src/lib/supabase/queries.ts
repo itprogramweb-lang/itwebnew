@@ -184,7 +184,7 @@ export type LearningFacilityRow = {
 };
 
 export async function getLearningFacilities(): Promise<LearningFacilityRow[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
 
   const { data, error } = await supabase
     .from("learning_facilities")
@@ -406,7 +406,7 @@ function sortAcademicYearsDesc(years: string[]) {
 }
 
 export async function getPageSetting(pageKey: string): Promise<PageSettingRow | null> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data } = await supabase
     .from("page_settings")
     .select("*")
@@ -417,7 +417,7 @@ export async function getPageSetting(pageKey: string): Promise<PageSettingRow | 
 }
 
 export async function getAllPageSettings(): Promise<PageSettingRow[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data } = await supabase
     .from("page_settings")
     .select("*")
@@ -427,7 +427,7 @@ export async function getAllPageSettings(): Promise<PageSettingRow[]> {
 }
 
 export async function getSiteSettings() {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("site_settings")
     .select("*")
@@ -439,7 +439,7 @@ export async function getSiteSettings() {
 }
 
 export async function getHeroSlides() {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("hero_slides")
     .select("*")
@@ -452,7 +452,7 @@ export async function getHeroSlides() {
 }
 
 export async function getPageSections(slug: string) {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data: page, error: pageError } = await supabase
     .from("pages")
     .select("id")
@@ -476,7 +476,7 @@ export async function getPageSections(slug: string) {
 }
 
 export async function getStaffMembers() {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("staff_members")
     .select("*")
@@ -489,7 +489,7 @@ export async function getStaffMembers() {
 }
 
 export async function getPrograms() {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("programs")
     .select("*")
@@ -501,7 +501,7 @@ export async function getPrograms() {
 }
 
 export async function getStudentWorks() {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("student_works")
     .select("*")
@@ -515,7 +515,7 @@ export async function getStudentWorks() {
 
 export async function getStudentWorkBySlug(slug: string) {
   const decoded = safeDecodeSlug(slug);
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("student_works")
     .select("*")
@@ -528,7 +528,7 @@ export async function getStudentWorkBySlug(slug: string) {
 }
 
 export async function getCourseWorkSubjects(): Promise<CourseWorkSubject[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data: courseData, error: courseError } = await supabase
     .from("courses")
     .select("course_id,course_name,sort_order,is_active")
@@ -609,7 +609,7 @@ export async function getCourseWorkSubjects(): Promise<CourseWorkSubject[]> {
 }
 
 export async function getCourseWorkYears(courseId: string): Promise<CourseWorkYear[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("student_works")
     .select("academic_year,advisor_name")
@@ -644,7 +644,7 @@ export async function getCourseWorkYears(courseId: string): Promise<CourseWorkYe
 }
 
 export async function getCourseWorksByYear(courseId: string, year: string): Promise<StudentWorkRow[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("student_works")
     .select("*")
@@ -661,7 +661,7 @@ export async function getCourseWorksByYear(courseId: string, year: string): Prom
 }
 
 export async function getFinalProjectYears(): Promise<string[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("student_works")
     .select("academic_year,work_type")
@@ -679,7 +679,7 @@ export async function getFinalProjectYears(): Promise<string[]> {
 }
 
 export async function getFinalProjectsByYear(year: string): Promise<StudentWorkRow[]> {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("student_works")
     .select("*")
@@ -697,7 +697,7 @@ export async function getFinalProjectsByYear(year: string): Promise<StudentWorkR
 }
 
 export async function getTeacherWorks() {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("teacher_works")
     .select("*")
@@ -709,7 +709,7 @@ export async function getTeacherWorks() {
 }
 
 export async function getTeacherWorkById(id: string) {
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
   const { data, error } = await supabase
     .from("teacher_works")
     .select("*")
@@ -722,7 +722,7 @@ export async function getTeacherWorkById(id: string) {
 }
 export async function getNews() {
   const now = new Date().toISOString();
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
 
   const { data, error } = await supabase
     .from("news")
@@ -738,7 +738,7 @@ export async function getNews() {
 export async function getNewsBySlug(slug: string) {
   const decoded = safeDecodeSlug(slug);
   const now = new Date().toISOString();
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
 
   const { data, error } = await supabase
     .from("news")
@@ -758,7 +758,7 @@ export async function getRelatedNews(
   limit = 3
 ) {
   const now = new Date().toISOString();
-  const supabase = createServerSupabaseClient();
+  const supabase = await createServerSupabaseClient();
 
   let query = supabase
     .from("news")

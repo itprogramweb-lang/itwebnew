@@ -30,6 +30,23 @@ export type UserPermissionsResponse = {
   error?: string;
 };
 
+export type InfrastructurePermission =
+  | "infrastructure.studio.access"
+  | "infrastructure.security.view"
+  | "infrastructure.cockpit.access"
+  | "infrastructure.permissions.manage"
+  | "infrastructure.permissions.delegate";
+
+export type InfrastructurePermissionResponse = {
+  permissions: InfrastructurePermission[];
+  grants: { permission: InfrastructurePermission; grantedAt: string }[];
+  recentChanges: { permission: string; event: string; actor_user_id: string | null; created_at: string }[];
+  targetActive: boolean;
+  canDelegate: boolean;
+  selfTarget: boolean;
+  error?: string;
+};
+
 export class UsersApiError extends Error {
   status: number;
 
@@ -119,5 +136,35 @@ export async function updateUserPermissions(
   if (!res.ok) {
     throw new UsersApiError(data.error || "ไม่สามารถบันทึก custom permissions ได้", res.status);
   }
+  return data;
+}
+
+export async function getInfrastructurePermissionCapability(): Promise<{ canManage: boolean; canDelegate: boolean; mfaVerified: boolean }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch("/api/admin/infrastructure-permissions/capability", { headers, cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) throw new UsersApiError(data.error || "ไม่สามารถตรวจสอบสิทธิ์จัดการระบบได้", res.status);
+  return data;
+}
+
+export async function getInfrastructurePermissions(userId: string): Promise<InfrastructurePermissionResponse> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/admin/infrastructure-permissions/users/${encodeURIComponent(userId)}`, { headers, cache: "no-store" });
+  const data = await res.json() as InfrastructurePermissionResponse;
+  if (!res.ok) throw new UsersApiError(data.error || "ไม่สามารถโหลดสิทธิ์จัดการระบบได้", res.status);
+  return data;
+}
+
+export async function changeInfrastructurePermission(
+  userId: string,
+  permission: InfrastructurePermission,
+  action: "grant" | "revoke"
+): Promise<{ grants: InfrastructurePermissionResponse["grants"] }> {
+  const headers = await getAuthHeaders();
+  const res = await fetch(`/api/admin/infrastructure-permissions/users/${encodeURIComponent(userId)}`, {
+    method: "PATCH", headers, cache: "no-store", body: JSON.stringify({ permission, action }),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new UsersApiError(data.error || "ไม่สามารถเปลี่ยนสิทธิ์จัดการระบบได้", res.status);
   return data;
 }
