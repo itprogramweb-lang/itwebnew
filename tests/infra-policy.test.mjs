@@ -80,3 +80,13 @@ test("domain syntax pre-check", () => {
     assert.equal(isPlausibleDomain(d), false, d);
   }
 });
+
+test("relative time never shows near-future for fresh data", async () => {
+  const { fmtRelative } = await import("../src/frontend/infrastructure/format.ts");
+  const now = 1_800_000_000_000;
+  assert.equal(fmtRelative(now + 2000, now), "เมื่อสักครู่");
+  assert.equal(fmtRelative(now - 2000, now), "เมื่อสักครู่");
+  assert.equal(fmtRelative(now - 60_000, now), "1 นาทีที่แล้ว");
+  assert.equal(fmtRelative(now + 3_600_000, now), "อีก 1 ชั่วโมง");
+  assert.equal(fmtRelative(null, now), "—");
+});
