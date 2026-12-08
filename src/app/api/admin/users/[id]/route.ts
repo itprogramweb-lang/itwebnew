@@ -77,8 +77,9 @@ async function getTargetProfile(admin: ReturnType<typeof createSupabaseAdminClie
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const auth = await requireUserManager(request);
   if (auth.error) return auth.error;
 
@@ -86,7 +87,7 @@ export async function PATCH(
   if (adminResult.error) return adminResult.error;
   const admin = adminResult.admin;
 
-  const target = await getTargetProfile(admin, params.id);
+  const target = await getTargetProfile(admin, id);
   if (!target) {
     return NextResponse.json({ error: "ไม่พบบัญชีผู้ใช้" }, { status: 404 });
   }
@@ -102,14 +103,14 @@ export async function PATCH(
   const targetRole = normalizeRole(target.role);
   const demotesOrDisablesSuperAdmin =
     targetRole === "super_admin" && target.is_active !== false && (nextRole !== "super_admin" || !nextActive);
-  if (demotesOrDisablesSuperAdmin && (await countActiveSuperAdmins(admin, params.id)) <= 0) {
+  if (demotesOrDisablesSuperAdmin && (await countActiveSuperAdmins(admin, id)) <= 0) {
     return NextResponse.json(
       { error: "ไม่สามารถแก้ไข super_admin คนสุดท้ายให้หมดสิทธิ์หรือปิดใช้งานได้" },
       { status: 400 }
     );
   }
 
-  const { error: authError } = await admin.auth.admin.updateUserById(params.id, {
+  const { error: authError } = await admin.auth.admin.updateUserById(id, {
     app_metadata: { role: nextRole },
   });
   if (authError) {
@@ -124,7 +125,7 @@ export async function PATCH(
       is_active: nextActive,
       status: nextActive ? "active" : "inactive",
     })
-    .eq("id", params.id)
+    .eq("id", id)
     .select("id,email,full_name,role,is_active,created_at,updated_at")
     .single();
 
@@ -137,8 +138,9 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const auth = await requireUserManager(request);
   if (auth.error) return auth.error;
 
@@ -146,12 +148,12 @@ export async function DELETE(
   if (adminResult.error) return adminResult.error;
   const admin = adminResult.admin;
 
-  const target = await getTargetProfile(admin, params.id);
+  const target = await getTargetProfile(admin, id);
   if (!target) {
     return NextResponse.json({ error: "ไม่พบบัญชีผู้ใช้" }, { status: 404 });
   }
 
-  if (auth.requester.id === params.id) {
+  if (auth.requester.id === id) {
     return NextResponse.json(
       { error: "ไม่สามารถลบบัญชีของตัวเองได้" },
       { status: 400 }
@@ -159,14 +161,14 @@ export async function DELETE(
   }
 
   const targetRole = normalizeRole(target.role);
-  if (targetRole === "super_admin" && target.is_active !== false && (await countActiveSuperAdmins(admin, params.id)) <= 0) {
+  if (targetRole === "super_admin" && target.is_active !== false && (await countActiveSuperAdmins(admin, id)) <= 0) {
     return NextResponse.json(
       { error: "ไม่สามารถลบ super admin คนสุดท้ายได้" },
       { status: 400 }
     );
   }
 
-  const { error: authError } = await admin.auth.admin.deleteUser(params.id);
+  const { error: authError } = await admin.auth.admin.deleteUser(id);
   if (authError) {
     return NextResponse.json({ error: "ไม่สามารถลบบัญชี Auth ได้" }, { status: 400 });
   }
@@ -174,7 +176,7 @@ export async function DELETE(
   const { error: profileError } = await admin
     .from("profiles")
     .delete()
-    .eq("id", params.id);
+    .eq("id", id);
 
   if (profileError) {
     return NextResponse.json({ error: "ลบบัญชี Auth แล้ว แต่ไม่สามารถลบ profile ได้" }, { status: 500 });

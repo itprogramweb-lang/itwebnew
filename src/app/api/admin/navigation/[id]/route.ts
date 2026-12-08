@@ -26,12 +26,13 @@ async function getNavigationItem(id: string) {
 
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const auth = await requireNavigationManager(request);
   if (auth.error) return auth.error;
 
-  const { admin, data: current, error: currentError } = await getNavigationItem(params.id);
+  const { admin, data: current, error: currentError } = await getNavigationItem(id);
   if (currentError) return NextResponse.json({ error: "โหลดเมนูไม่สำเร็จ" }, { status: 500 });
   if (!current) return NextResponse.json({ error: "ไม่พบเมนู" }, { status: 404 });
 
@@ -39,7 +40,7 @@ export async function PATCH(
   const parsed = parseNavigationPayload(body, current);
   if ("error" in parsed) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
-  if (parsed.payload.parent_id === params.id) {
+  if (parsed.payload.parent_id === id) {
     return NextResponse.json({ error: "ไม่สามารถตั้ง parent_id เป็นรายการตัวเองได้" }, { status: 400 });
   }
 
@@ -54,7 +55,7 @@ export async function PATCH(
   const { data, error } = await admin
     .from("navigation_items")
     .update(parsed.payload)
-    .eq("id", params.id)
+    .eq("id", id)
     .select(NAVIGATION_SELECT)
     .single<NavigationItem>();
 
@@ -68,15 +69,16 @@ export async function PATCH(
 
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
+  const { id } = await params;
   const auth = await requireNavigationManager(request);
   if (auth.error) return auth.error;
 
   const mode = request.nextUrl.searchParams.get("mode");
   const hardDelete = mode === "hard";
 
-  const { admin, data: current, error: currentError } = await getNavigationItem(params.id);
+  const { admin, data: current, error: currentError } = await getNavigationItem(id);
   if (currentError) return NextResponse.json({ error: "โหลดเมนูไม่สำเร็จ" }, { status: 500 });
   if (!current) return NextResponse.json({ error: "ไม่พบเมนู" }, { status: 404 });
 
@@ -91,7 +93,7 @@ export async function DELETE(
     );
   }
 
-  const hasChildren = await navigationItemHasChildren(params.id);
+  const hasChildren = await navigationItemHasChildren(id);
   if (hasChildren) {
     return NextResponse.json({ error: "รายการนี้มีเมนูย่อย ต้องจัดการเมนูย่อยก่อน" }, { status: 400 });
   }
@@ -100,7 +102,7 @@ export async function DELETE(
     const { error } = await admin
       .from("navigation_items")
       .delete()
-      .eq("id", params.id);
+      .eq("id", id);
 
     if (error) {
       console.error("Admin navigation hard DELETE failed:", error.message);
@@ -113,7 +115,7 @@ export async function DELETE(
   const { error } = await admin
     .from("navigation_items")
     .update({ is_active: false })
-    .eq("id", params.id);
+    .eq("id", id);
 
   if (error) {
     console.error("Admin navigation DELETE failed:", error.message);

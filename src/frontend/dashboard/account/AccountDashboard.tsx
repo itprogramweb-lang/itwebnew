@@ -10,6 +10,7 @@ import {
   MessageCircle,
   Power,
   ShieldCheck,
+  KeyRound,
 } from "lucide-react";
 import Button from "@/components/ui/Button";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
@@ -95,6 +96,13 @@ export default function AccountDashboard() {
   const [disconnecting, setDisconnecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [mfaEnabled, setMfaEnabled] = useState(false);
+  const [mfaPending, setMfaPending] = useState(false);
+  const [mfaSetup, setMfaSetup] = useState<{ factorId: string; qrCode: string; secret: string } | null>(null);
+  const [mfaCode, setMfaCode] = useState("");
+  const [mfaBusy, setMfaBusy] = useState(false);
+  const [mfaError, setMfaError] = useState<string | null>(null);
+  const [mfaNotice, setMfaNotice] = useState<string | null>(null);
 
   const addFriendUrl = process.env.NEXT_PUBLIC_LINE_ADD_FRIEND_URL;
 
@@ -130,9 +138,80 @@ export default function AccountDashboard() {
     }
   };
 
+  const loadMfaStatus = async () => {
+    const supabase = createBrowserSupabaseClient();
+    const { data, error: factorError } = await supabase.auth.mfa.listFactors();
+    if (factorError) {
+      setMfaError("อ่านสถานะ MFA ไม่สำเร็จ");
+      return;
+    }
+    setMfaEnabled((data?.totp ?? []).some((factor) => factor.status === "verified"));
+    setMfaPending((data?.all ?? []).some((factor) => factor.factor_type === "totp" && factor.status === "unverified"));
+  };
+
+  const startMfaSetup = async () => {
+    setMfaBusy(true);
+    setMfaError(null);
+    setMfaNotice(null);
+    const supabase = createBrowserSupabaseClient();
+    const { data: factors, error: listError } = await supabase.auth.mfa.listFactors();
+    if (listError) {
+      setMfaError("ตรวจสอบ MFA ปัจจุบันไม่สำเร็จ");
+      setMfaBusy(false);
+      return;
+    }
+    if ((factors?.all ?? []).some((factor) => factor.factor_type === "totp" && factor.status === "unverified")) {
+      setMfaPending(true);
+      setMfaError("พบการตั้งค่า TOTP ที่ยังไม่ยืนยัน กรุณาดำเนินการหรือขอให้ผู้ดูแลช่วยตรวจรายการเดิมก่อนเริ่มใหม่");
+      setMfaBusy(false);
+      return;
+    }
+    const { data, error: enrollError } = await supabase.auth.mfa.enroll({
+      factorType: "totp",
+      friendlyName: "IT RMUTT infrastructure access",
+    });
+    if (enrollError || !data?.totp) {
+      setMfaError("เริ่มตั้งค่า TOTP ไม่สำเร็จ");
+      setMfaBusy(false);
+      return;
+    }
+    setMfaSetup({ factorId: data.id, qrCode: data.totp.qr_code, secret: data.totp.secret });
+    setMfaCode("");
+    setMfaBusy(false);
+  };
+
+  const verifyMfaSetup = async () => {
+    if (!mfaSetup) return;
+    setMfaBusy(true);
+    setMfaError(null);
+    const supabase = createBrowserSupabaseClient();
+    const { error: verifyError } = await supabase.auth.mfa.challengeAndVerify({
+      factorId: mfaSetup.factorId,
+      code: mfaCode.trim(),
+    });
+    if (verifyError) {
+      setMfaError("รหัสยืนยันไม่ถูกต้องหรือหมดอายุ กรุณาลองใหม่");
+      setMfaBusy(false);
+      return;
+    }
+    const { data: assurance, error: assuranceError } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (assuranceError || assurance.currentLevel !== "aal2") {
+      setMfaError("MFA ยังไม่ผ่านการยืนยันระดับ aal2");
+      setMfaBusy(false);
+      return;
+    }
+    setMfaEnabled(true);
+    setMfaPending(false);
+    setMfaSetup(null);
+    setMfaCode("");
+    setMfaNotice("เปิดใช้ MFA แล้ว การเข้าถึงระบบจัดการต้องยืนยัน MFA ใน session ปัจจุบัน");
+    setMfaBusy(false);
+  };
+
   useEffect(() => {
     setNotice(readCallbackNotice());
     loadStatus();
+    void loadMfaStatus();
   }, []);
 
   const handleConnect = async () => {
@@ -194,6 +273,47 @@ export default function AccountDashboard() {
 
   return (
     <div className="mx-auto max-w-4xl">
+      <section className="mb-5 overflow-hidden rounded-2xl border border-slate-100 bg-white">
+        <div className="border-b border-slate-100 p-5 sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex items-start gap-3">
+              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-orange-50 text-orange-600">
+                <KeyRound className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-semibold text-slate-900">การยืนยันตัวตนหลายขั้นตอน (MFA)</h2>
+                <p className="mt-1 text-sm leading-6 text-slate-500">บัญชีที่ได้รับสิทธิ์ infrastructure ต้องยืนยัน TOTP ระดับ aal2 ก่อนใช้ gateway หรือจัดการสิทธิ์</p>
+              </div>
+            </div>
+            <span className={cn("inline-flex w-fit items-center rounded-full border px-3 py-1 text-xs font-semibold", mfaEnabled ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-800")}>
+              {mfaEnabled ? "เปิดใช้แล้ว" : "ยังไม่เปิดใช้"}
+            </span>
+          </div>
+        </div>
+        <div className="space-y-4 p-5 sm:p-6">
+          {mfaError && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">{mfaError}</div>}
+          {mfaNotice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700">{mfaNotice}</div>}
+          {mfaSetup ? (
+            <div className="grid gap-4 sm:grid-cols-[auto_1fr] sm:items-start">
+              <img src={mfaSetup.qrCode} alt="QR สำหรับตั้งค่า TOTP" className="h-44 w-44 rounded-xl border border-slate-200 bg-white p-2" />
+              <div className="space-y-3">
+                <p className="text-sm leading-6 text-slate-600">สแกน QR ด้วยแอป Authenticator แล้วกรอกรหัส 6 หลักเพื่อยืนยัน อาจใช้ secret ด้านล่างแทนการสแกนได้ อย่าแชร์ภาพหรือ secret นี้</p>
+                <code className="block select-all break-all rounded-xl bg-slate-50 p-3 text-sm text-slate-800">{mfaSetup.secret}</code>
+                <label className="block text-sm font-medium text-slate-700">รหัสยืนยัน TOTP
+                  <input value={mfaCode} onChange={(event) => setMfaCode(event.target.value.replace(/\D/g, "").slice(0, 6))} inputMode="numeric" autoComplete="one-time-code" maxLength={6} className="mt-1 block w-full rounded-xl border border-slate-300 px-3 py-2" />
+                </label>
+                <Button onClick={verifyMfaSetup} disabled={mfaBusy || mfaCode.length !== 6} className="w-full sm:w-auto">{mfaBusy ? "กำลังยืนยัน..." : "ยืนยันและเปิดใช้ MFA"}</Button>
+              </div>
+            </div>
+          ) : mfaEnabled ? (
+            <p className="text-sm leading-6 text-slate-600">เมื่อเข้าสู่ระบบ บัญชีนี้จะต้องทำ TOTP challenge ก่อนดำเนินการที่ต้องใช้สิทธิ์ infrastructure การยกเลิก factor ยังไม่เปิดผ่านหน้านี้</p>
+          ) : mfaPending ? (
+            <p className="text-sm leading-6 text-slate-600">มี TOTP ที่เริ่มตั้งค่าแต่ยังไม่ยืนยัน ระบบจะไม่สร้าง factor ซ้ำอัตโนมัติ กรุณาดำเนินการกับรายการเดิมหรือขอผู้ดูแลตรวจสอบ</p>
+          ) : (
+            <Button onClick={startMfaSetup} disabled={mfaBusy} className="w-full sm:w-auto">{mfaBusy ? "กำลังเตรียม..." : "ตั้งค่า TOTP"}</Button>
+          )}
+        </div>
+      </section>
       {notice && (
         <div
           className={cn(

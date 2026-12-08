@@ -1,3 +1,4 @@
+import { fetchSupabaseInternally } from "@/lib/supabase/internal-fetch";
 import { createClient } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import type { UserRole } from "@/types";
@@ -49,6 +50,7 @@ export async function getAuthenticatedProfile(request: NextRequest): Promise<Adm
   const { supabaseUrl, supabaseAnonKey } = getAnonEnv();
   const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     global: {
+      fetch: fetchSupabaseInternally,
       headers: {
         Authorization: `Bearer ${token}`,
       },

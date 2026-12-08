@@ -2,10 +2,11 @@ import type { Metadata } from "next";
 import { getStudentWorkBySlug } from "@/lib/supabase/queries";
 import StudentWorkDetailPage from "@/frontend/public/works/StudentWorkDetailPage";
 
-type Props = { params: { slug: string } };
+type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const work = await getStudentWorkBySlug(params.slug).catch(() => null);
+  const routeParams = await params;
+  const work = await getStudentWorkBySlug(routeParams.slug).catch(() => null);
   if (!work) return { title: "ไม่พบผลงาน" };
   return {
     title: work.title,
@@ -13,6 +14,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default function Page(props: Props) {
-  return <StudentWorkDetailPage {...props} />;
+export default async function Page({ params }: Props) {
+  return <StudentWorkDetailPage params={await params} />;
 }

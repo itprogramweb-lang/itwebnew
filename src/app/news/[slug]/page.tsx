@@ -4,10 +4,11 @@ import NewsDetailPage from "@/frontend/public/news/NewsDetailPage";
 
 export const dynamic = "force-dynamic";
 
-type Props = { params: { slug: string } };
+type Props = { params: Promise<{ slug: string }> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const news = await getNewsBySlug(params.slug).catch(() => null);
+  const routeParams = await params;
+  const news = await getNewsBySlug(routeParams.slug).catch(() => null);
 
   if (!news) return { title: "ไม่พบข่าว" };
 
@@ -23,6 +24,6 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   };
 }
 
-export default function Page(props: Props) {
-  return <NewsDetailPage {...props} />;
+export default async function Page({ params }: Props) {
+  return <NewsDetailPage params={await params} />;
 }

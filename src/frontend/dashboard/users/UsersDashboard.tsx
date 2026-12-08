@@ -22,7 +22,12 @@ import { FormInput, FormSelect, FormCheckbox } from "@/components/ui/Form";
 import {
   getUserPermissions,
   updateUserPermissions,
+  getInfrastructurePermissionCapability,
+  getInfrastructurePermissions,
+  changeInfrastructurePermission,
   UsersApiError,
+  type InfrastructurePermission,
+  type InfrastructurePermissionResponse,
   type UserPermissionOverride,
   type UserPermissionsResponse,
 } from "@/frontend/api/users";
@@ -398,6 +403,85 @@ function UserModal({
   );
 }
 
+const infrastructureLabels: Record<InfrastructurePermission, { label: string; detail: string }> = {
+  "infrastructure.studio.access": { label: "Supabase Studio", detail: "เข้าถึงเครื่องมือฐานข้อมูลที่มีสิทธิ์จัดการสูง" },
+  "infrastructure.security.view": { label: "Security Center", detail: "ดูข้อมูลความปลอดภัยเชิงรายละเอียด" },
+  "infrastructure.cockpit.access": { label: "Cockpit", detail: "ผ่าน admission gateway; การเข้าสู่ระบบ PAM ยังจำเป็น" },
+  "infrastructure.permissions.manage": { label: "จัดการสิทธิ์บริการ", detail: "มอบหรือถอนสิทธิ์ Studio, Security Center และ Cockpit" },
+  "infrastructure.permissions.delegate": { label: "มอบหมายผู้ดูแลสิทธิ์", detail: "สิทธิ์ระดับสูงสำหรับมอบหรือถอนอำนาจจัดการสิทธิ์" },
+};
+
+function InfrastructurePermissionModal({
+  target, data, loading, saving, error, notice, mfaVerified, onClose, onChange,
+}: {
+  target: AdminUser | null;
+  data: InfrastructurePermissionResponse | null;
+  loading: boolean;
+  saving: string | null;
+  error: string | null;
+  notice: string | null;
+  mfaVerified: boolean;
+  onClose: () => void;
+  onChange: (permission: InfrastructurePermission, action: "grant" | "revoke") => void;
+}) {
+  if (!target) return null;
+  const grants = new Set(data?.grants.map((item) => item.permission) ?? []);
+  const visible = data?.permissions ?? [];
+  return (
+    <div className="fixed inset-0 z-[60] grid place-items-center bg-slate-900/40 p-4">
+      <div className="flex max-h-[90vh] w-full max-w-2xl flex-col rounded-3xl bg-white shadow-xl">
+        <div className="border-b border-slate-100 p-6">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h2 className="text-lg font-semibold text-slate-900">สิทธิ์จัดการระบบภายใน</h2>
+              <p className="mt-1 text-sm text-slate-600">{target.full_name || target.email} · {target.email}</p>
+            </div>
+            <button onClick={onClose} className="rounded-xl p-2 text-slate-500 hover:bg-slate-100" aria-label="ปิด">×</button>
+          </div>
+          <p className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+            สิทธิ์เหล่านี้แยกจาก Website Admin และ role เว็บไซต์ การอนุญาต Studio ให้ความสามารถจัดการฐานข้อมูลระดับสูง ส่วน Cockpit ยังต้องใช้บัญชี PAM ของระบบปฏิบัติการ
+          </p>
+          {!mfaVerified && <p className="mt-3 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm text-orange-900">การดูและเปลี่ยนสิทธิ์ระบบต้องยืนยัน MFA ระดับ aal2 ก่อน <a className="font-semibold underline" href="/dashboard/account">ตั้งค่า MFA ในบัญชี</a></p>}
+        </div>
+        <div className="space-y-3 overflow-y-auto p-6">
+          {loading && <p className="text-sm text-slate-500">กำลังโหลดสถานะสิทธิ์...</p>}
+          {error && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-700">{error}</p>}
+          {notice && <p role="status" className="rounded-xl bg-emerald-50 p-3 text-sm text-emerald-700">{notice}</p>}
+          {!loading && data && visible.map((permission) => {
+            const granted = grants.has(permission);
+            const label = infrastructureLabels[permission];
+            const busy = saving === permission;
+            const disabled = busy || !mfaVerified || !data.targetActive || data.selfTarget;
+            return (
+              <div key={permission} className="flex flex-col gap-3 rounded-2xl border border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div>
+                  <div className="font-medium text-slate-900">{label.label}</div>
+                  <p className="mt-1 text-sm text-slate-500">{label.detail}</p>
+                  <p className={`mt-2 text-xs font-medium ${granted ? "text-emerald-700" : "text-slate-500"}`}>{granted ? "ได้รับอนุญาต" : "ยังไม่ได้รับอนุญาต"}</p>
+                </div>
+                <Button variant={granted ? "ghost" : "secondary"} disabled={disabled} onClick={() => onChange(permission, granted ? "revoke" : "grant")}>
+                  {busy ? "กำลังบันทึก..." : granted ? "ถอนสิทธิ์" : "มอบสิทธิ์"}
+                </Button>
+              </div>
+            );
+          })}
+          {data?.selfTarget && <p className="text-sm text-amber-700">ไม่สามารถมอบหรือเปลี่ยนสิทธิ์ของบัญชีตนเองได้</p>}
+          {data && !data.targetActive && <p className="text-sm text-amber-700">บัญชีนี้ไม่ active; ไม่สามารถมอบสิทธิ์ใหม่ได้</p>}
+          {data?.recentChanges && data.recentChanges.length > 0 && (
+            <details className="rounded-xl border border-slate-200 p-3 text-sm">
+              <summary className="cursor-pointer font-medium">ประวัติการเปลี่ยนแปลงล่าสุด</summary>
+              <ul className="mt-2 space-y-1 text-xs text-slate-500">
+                {data.recentChanges.map((item, index) => <li key={`${item.created_at}-${index}`}>{new Date(item.created_at).toLocaleString("th-TH")} · {item.event === "grant" ? "มอบ" : "ถอน"} {infrastructureLabels[item.permission as InfrastructurePermission]?.label ?? item.permission} · ผู้ดำเนินการ {item.actor_user_id ?? "ระบบ"}</li>)}
+              </ul>
+            </details>
+          )}
+        </div>
+        <div className="flex justify-end border-t border-slate-100 p-4"><Button variant="ghost" onClick={onClose}>ปิด</Button></div>
+      </div>
+    </div>
+  );
+}
+
 export default function UsersDashboard() {
   const [items, setItems] = useState<AdminUser[]>([]);
   const [q, setQ] = useState("");
@@ -421,6 +505,14 @@ export default function UsersDashboard() {
   const [permissionSaving, setPermissionSaving] = useState(false);
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [permissionNotice, setPermissionNotice] = useState<string | null>(null);
+  const [infrastructureTarget, setInfrastructureTarget] = useState<AdminUser | null>(null);
+  const [infrastructureData, setInfrastructureData] = useState<InfrastructurePermissionResponse | null>(null);
+  const [infrastructureLoading, setInfrastructureLoading] = useState(false);
+  const [infrastructureSaving, setInfrastructureSaving] = useState<string | null>(null);
+  const [infrastructureError, setInfrastructureError] = useState<string | null>(null);
+  const [infrastructureNotice, setInfrastructureNotice] = useState<string | null>(null);
+  const [canManageInfrastructure, setCanManageInfrastructure] = useState(false);
+  const [infrastructureMfaVerified, setInfrastructureMfaVerified] = useState(false);
 
   const loadUsers = async () => {
     setLoading(true);
@@ -449,6 +541,15 @@ export default function UsersDashboard() {
       const supabase = createBrowserSupabaseClient();
       const { data } = await supabase.auth.getSession();
       if (mounted) setCurrentUserId(data.session?.user.id ?? null);
+      try {
+        const capability = await getInfrastructurePermissionCapability();
+        if (mounted) {
+          setCanManageInfrastructure(capability.canManage);
+          setInfrastructureMfaVerified(capability.mfaVerified);
+        }
+      } catch {
+        if (mounted) { setCanManageInfrastructure(false); setInfrastructureMfaVerified(false); }
+      }
     }
 
     loadCurrentUserId();
@@ -480,6 +581,39 @@ export default function UsersDashboard() {
     [items, currentUserId]
   );
   const canManageCustomPermissions = currentUser?.role === "super_admin";
+
+  const openInfrastructurePermissions = async (user: AdminUser) => {
+    setInfrastructureTarget(user);
+    setInfrastructureData(null);
+    setInfrastructureError(null);
+    setInfrastructureNotice(null);
+    setInfrastructureLoading(true);
+    try {
+      setInfrastructureData(await getInfrastructurePermissions(user.id));
+    } catch (err) {
+      setInfrastructureError(err instanceof Error ? err.message : "ไม่สามารถโหลดสิทธิ์ได้");
+    } finally {
+      setInfrastructureLoading(false);
+    }
+  };
+
+  const changeInfrastructure = async (permission: InfrastructurePermission, action: "grant" | "revoke") => {
+    if (!infrastructureTarget) return;
+    if (action === "grant" && !window.confirm(`ยืนยันมอบสิทธิ์ ${infrastructureLabels[permission].label} ให้บัญชีนี้หรือไม่?`)) return;
+    setInfrastructureSaving(permission);
+    setInfrastructureError(null);
+    setInfrastructureNotice(null);
+    try {
+      const result = await changeInfrastructurePermission(infrastructureTarget.id, permission, action);
+      const fresh = await getInfrastructurePermissions(infrastructureTarget.id);
+      setInfrastructureData({ ...fresh, grants: result.grants });
+      setInfrastructureNotice(action === "grant" ? "มอบสิทธิ์และบันทึกประวัติแล้ว" : "ถอนสิทธิ์และบันทึกประวัติแล้ว");
+    } catch (err) {
+      setInfrastructureError(err instanceof Error ? err.message : "ไม่สามารถเปลี่ยนสิทธิ์ได้");
+    } finally {
+      setInfrastructureSaving(null);
+    }
+  };
 
   const openCreate = () => {
     setForm(initialForm);
@@ -810,6 +944,23 @@ export default function UsersDashboard() {
                         สิทธิ์
                       </button>
                     )}
+                    {canManageInfrastructure && (
+                      <button
+                        onClick={() => openInfrastructurePermissions(u)}
+                        disabled={u.id === currentUserId}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-lg px-2 py-2 text-xs",
+                          u.id === currentUserId
+                            ? "cursor-not-allowed text-slate-300"
+                            : "text-slate-500 hover:bg-amber-50 hover:text-amber-700"
+                        )}
+                        title={u.id === currentUserId ? "ไม่สามารถเปลี่ยนสิทธิ์ของบัญชีตนเองได้" : "สิทธิ์จัดการระบบภายใน"}
+                        aria-label="สิทธิ์จัดการระบบภายใน"
+                      >
+                        <KeyRound className="h-4 w-4" />
+                        สิทธิ์ระบบ
+                      </button>
+                    )}
                     <button
                       onClick={() =>
                         setConfirmAction({
@@ -877,6 +1028,18 @@ export default function UsersDashboard() {
           }))
         }
         onSave={savePermissions}
+      />
+
+      <InfrastructurePermissionModal
+        target={infrastructureTarget}
+        data={infrastructureData}
+        loading={infrastructureLoading}
+        saving={infrastructureSaving}
+        error={infrastructureError}
+        notice={infrastructureNotice}
+        mfaVerified={infrastructureMfaVerified}
+        onClose={() => setInfrastructureTarget(null)}
+        onChange={changeInfrastructure}
       />
 
       <ConfirmModal

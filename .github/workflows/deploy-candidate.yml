@@ -1,118 +1,112 @@
 name: Candidate CI
 
 on:
+  pull_request:
+    branches: [candidate]
   push:
-    branches:
-      - candidate
+    branches: [candidate]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: itweb-candidate-ci
-  cancel-in-progress: false
+  group: itweb-candidate-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  source-safety:
+  verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Check out source
-        # v7.0.1
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Verify required source paths
-        shell: bash
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: npm
+          package-manager-cache: false
+
+      - name: Validate tracked paths and secret placeholders
+        run: python3 scripts/check_repo_safety.py
+
+      - name: Test repository safety guard
+        run: python3 -m unittest scripts.test_repo_safety scripts.test_release_artifact -v
+
+      - name: Test Candidate loopback route policy
+        run: node --test scripts/test_candidate_route_config.cjs
+
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Type check
+        run: ./node_modules/.bin/tsc --noEmit
+
+      - name: Unit and integration tests
+        run: npm run test --if-present
+
+      - name: Build with isolated public placeholders
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://supabase.invalid
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-not-a-credential
+          NEXT_PUBLIC_SITE_URL: https://example.invalid
+          SITE_URL: https://example.invalid
+          APP_URL: https://example.invalid
+          NEXT_TELEMETRY_DISABLED: "1"
+        run: npm run build
+
+      - name: Create release-manager compatible source artifact
         run: |
-          set -euo pipefail
-          test -f package.json
-          test -f package-lock.json
-          test -d src/app
+          python3 scripts/create_release_artifact.py \
+            --revision "${GITHUB_SHA}" \
+            --repository "${GITHUB_REPOSITORY}" \
+            --ref "${GITHUB_REF}" \
+            --run-id "${GITHUB_RUN_ID}" \
+            --build-id-file .next/BUILD_ID \
+            --output "${RUNNER_TEMP}"
 
-      - name: Reject clearly forbidden tracked files
-        shell: bash
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import pathlib
-          import subprocess
-          import sys
+      - name: Upload verified candidate source artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: candidate-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/release.tar
+            ${{ runner.temp }}/release-provenance.json
+          if-no-files-found: error
+          retention-days: 14
 
-          blocked_globs = [
-              ".env",
-              ".env.*",
-              "*.pem",
-              "*.key",
-              "*.p12",
-              "*.pfx",
-              "id_rsa",
-              "id_rsa.*",
-              "id_ed25519",
-              "id_ed25519.*",
-          ]
-          blocked_prefixes = (
-              "_migration_backup/",
-              "migration-backups/",
-              "supabase/",
-          )
+  attest_candidate_release:
+    # Signing is intentionally separated from PR validation. The GitHub
+    # environment must have a required reviewer before this job can mint an
+    # OIDC signing certificate or write repository attestations.
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/candidate'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: candidate-release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Download the exact artifact from this workflow run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate-artifact
 
-          proc = subprocess.run(
-              ["git", "ls-files", "-z"],
-              check=True,
-              stdout=subprocess.PIPE,
-          )
-          files = [item for item in proc.stdout.decode("utf-8").split("\0") if item]
-          violations = []
-          for rel in files:
-              path = pathlib.PurePosixPath(rel)
-              if any(rel == prefix[:-1] or rel.startswith(prefix) for prefix in blocked_prefixes):
-                  violations.append(rel)
-                  continue
-              for pattern in blocked_globs:
-                  if path.match(pattern) or any(pathlib.PurePosixPath(part).match(pattern) for part in path.parts):
-                      violations.append(rel)
-                      break
-          if violations:
-              print("Forbidden tracked files detected:")
-              for item in violations:
-                  print(item)
-              sys.exit(1)
-          PY
-
-      - name: Build source archive in runner temp
-        shell: bash
-        run: |
-          set -euo pipefail
-          archive_path="${RUNNER_TEMP}/candidate-next.tar.gz"
-          tar \
-            --exclude=.git \
-            --exclude=.github \
-            --exclude=.env \
-            --exclude=.env.* \
-            --exclude=.next \
-            --exclude=node_modules \
-            --exclude=.vercel \
-            --exclude=out \
-            --exclude=build \
-            --exclude='*.pem' \
-            --exclude='*.key' \
-            --exclude='*.p12' \
-            --exclude='*.pfx' \
-            --exclude='id_rsa' \
-            --exclude='id_rsa.*' \
-            --exclude='id_ed25519' \
-            --exclude='id_ed25519.*' \
-            --exclude='*.bak' \
-            --exclude='*.backup' \
-            --exclude='*.dump' \
-            --exclude='*.log' \
-            --exclude='*.pid' \
-            --exclude='*.pid.*' \
-            --exclude='*.tsbuildinfo' \
-            --exclude='_migration_backup' \
-            --exclude='migration-backups' \
-            --exclude='supabase' \
-            -czf "${archive_path}" \
-            -C "${GITHUB_WORKSPACE}" .
-          test -s "${archive_path}"
+      - name: Create GitHub artifact attestation
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
+        with:
+          subject-path: ${{ runner.temp }}/candidate-artifact/release.tar

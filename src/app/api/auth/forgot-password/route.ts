@@ -1,3 +1,4 @@
+import { fetchSupabaseInternally } from "@/lib/supabase/internal-fetch";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
 import { buildCanonicalUrl } from "@/lib/siteUrl";
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
   try {
     const { supabaseUrl, supabaseAnonKey } = getSupabaseAnonEnv();
     const supabase = createClient(supabaseUrl, supabaseAnonKey, {
+      global: { fetch: fetchSupabaseInternally },
       auth: {
         autoRefreshToken: false,
         flowType: "implicit",

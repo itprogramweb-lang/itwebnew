@@ -12,13 +12,17 @@ function getEnv() {
 
 export function createBrowserSupabaseClient() {
   const { url, key } = getEnv();
-  return createBrowserClient(url, key);
+  return createBrowserClient(url, key, {
+      cookieOptions: { secure: new URL(url).protocol === "https:" },
+    });
 }
 
 export function getBrowserSupabaseClient() {
   if (!_client) {
     const { url, key } = getEnv();
-    _client = createBrowserClient(url, key);
+    _client = createBrowserClient(url, key, {
+      cookieOptions: { secure: new URL(url).protocol === "https:" },
+    });
   }
   return _client;
 }
