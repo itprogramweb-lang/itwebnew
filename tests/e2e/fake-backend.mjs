@@ -49,7 +49,8 @@ function matches(row, params) {
   return true;
 }
 
-export function startFakeBackend({ port = 0, installed = true } = {}) {
+// lenientReads: unknown tables read as empty (used to render public pages for timing).
+export function startFakeBackend({ port = 0, installed = true, lenientReads = false } = {}) {
   const db = tables(installed);
   let sequence = 0;
   const server = http.createServer(async (req, res) => {
@@ -81,6 +82,7 @@ export function startFakeBackend({ port = 0, installed = true } = {}) {
     }
     const table = url.pathname.match(/^\/rest\/v1\/(\w+)$/)?.[1];
     if (!table) return send(404, { message: "not simulated" });
+    if (!db[table] && lenientReads && req.method === "GET") db[table] = [];
     if (!db[table]) return send(404, { code: "PGRST205", message: `Could not find the table 'public.${table}' in the schema cache` });
 
     const rows = db[table].filter((r) => matches(r, url.searchParams));
