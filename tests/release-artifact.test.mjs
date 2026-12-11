@@ -4,7 +4,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -48,8 +48,9 @@ test("a real release artifact type-checks on its own (what the controller's stag
   try {
     const sha = execFileSync("git", ["-C", root, "rev-parse", "HEAD"], { encoding: "utf8" }).trim(); // artifacts are cut from a commit
     execFileSync("mkdir", ["-p", join(out, "tar")]);
+    writeFileSync(join(out, "BUILD_ID"), "itweb-0123456789abcdef0123456789abcdef\n"); // CI runs tests before any build exists
     execFileSync("python3", ["-I", join(root, "scripts/create_release_artifact.py"), "--revision", sha, "--repository", "o/r", "--ref", "refs/heads/candidate",
-      "--run-id", "1", "--build-id-file", join(root, ".next/BUILD_ID"), "--output", join(out, "tar")], { cwd: root, stdio: "pipe" });
+      "--run-id", "1", "--build-id-file", join(out, "BUILD_ID"), "--output", join(out, "tar")], { cwd: root, stdio: "pipe" });
     const extracted = join(out, "src");
     execFileSync("mkdir", ["-p", extracted]);
     execFileSync("tar", ["-xf", join(out, "tar/release.tar"), "-C", extracted]);
