@@ -75,6 +75,10 @@ alter table ai_request_logs enable row level security;
 revoke all on integration_settings, ai_prompt_versions, integration_credentials, integration_audit_log, ai_request_logs from anon, authenticated;
 grant select, insert, update, delete on integration_settings, ai_prompt_versions, integration_credentials to service_role;
 grant select, insert on integration_audit_log, ai_request_logs to service_role;
+-- Supabase default privileges give service_role every right on new tables, so the grant above alone
+-- does not make these two append-only. Take the rest back (round52 returns delete on ai_request_logs
+-- for the retention job). service_role bypasses RLS, so this is the only guard on its own role.
+revoke truncate, update, delete on integration_audit_log, ai_request_logs from service_role;
 
 -- Swap the active prompt version in one transaction (also used for rollback to an older version).
 create or replace function activate_ai_prompt_version(p_id uuid)
