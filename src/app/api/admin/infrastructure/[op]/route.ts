@@ -22,7 +22,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ op: string }> }) {
   const { op } = await params;
   if (!isActionOp(op)) return json({ error: "not_found", message: "ไม่รองรับคำสั่งนี้" }, 404);
-  const gate = await authorizeSuperAdmin(request);
+  const gate = await authorizeSuperAdmin(request, true);
   if (gate.error) return gate.error;
   if (rateLimited(`a:${gate.actor.id}`, 20)) return json({ error: "rate_limited", message: "สั่งงานถี่เกินไป" }, 429);
   const read = await readActionBody(request, 4096);

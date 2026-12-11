@@ -79,6 +79,20 @@ export default function DashboardLayout({
         permissions = null;
       }
 
+      // Required Enrollment (set by the host operator): send accounts without MFA to enroll. The account page is
+      // exempt, so this cannot loop; with the default Optional policy nothing here runs.
+      try {
+        const policy = await fetch("/api/auth/mfa-policy", { cache: "no-store" }).then((r) => r.json() as Promise<{ policy?: string }>);
+        const here = normalizeDashboardPath(window.location.pathname);
+        if (policy.policy === "required" && here !== "/dashboard/account") {
+          const { data } = await createBrowserSupabaseClient().auth.mfa.listFactors();
+          if (!data?.totp?.some((f) => f.status === "verified")) {
+            router.replace("/dashboard/account?mfa=required");
+            return;
+          }
+        }
+      } catch { /* policy unreadable: stay optional */ }
+
       if (!mounted) return;
       setEffectivePermissions(permissions);
       setUser({ ...u, effectivePermissions: permissions ?? undefined });

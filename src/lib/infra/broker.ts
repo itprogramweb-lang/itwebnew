@@ -6,7 +6,7 @@ export type BrokerActor = {
   id: string;
   email: string;
   role: "super_admin";
-  aal: "aal2";
+  aal: "aal1" | "aal2";
   mfaFresh: boolean;
   confirmed: boolean;
 };

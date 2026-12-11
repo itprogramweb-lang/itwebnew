@@ -74,9 +74,9 @@ try {
   const size = (width, height) => wd("POST", S + "/window/rect", { width, height, x: 0, y: 0 });
   const shot = async (name) => { await sleep(1200); writeFileSync(join(SHOTS, name + ".png"), Buffer.from(await wd("GET", S + "/screenshot"), "base64")); };
   const overflow = () => js("return document.documentElement.scrollWidth - window.innerWidth");
-  const login = async (who) => {
+  const login = async (who, tokenOptions = {}) => {
     const user = userObject(USERS[who]);
-    const value = "base64-" + Buffer.from(JSON.stringify({ access_token: token(who), refresh_token: "synthetic", expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, token_type: "bearer", user })).toString("base64url");
+    const value = "base64-" + Buffer.from(JSON.stringify({ access_token: token(who, tokenOptions), refresh_token: "synthetic", expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, token_type: "bearer", user })).toString("base64url");
     // Set the cookie from a script-free response so a running page cannot rewrite the previous session.
     await go("/api/e2e-blank");
     await wd("DELETE", S + "/cookie");
@@ -217,6 +217,18 @@ try {
   bidi.close();
 
   await size(1440, 950);
+  // MFA is not forced: an account without a TOTP factor is let in (read-only notice); one with a factor must verify.
+  await login("fresh", { aal: "aal1" });
+  for (const [name, path, marker] of [["nomfa_infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["nomfa_integrations", "/dashboard/integrations", "โมเดลหลัก"]]) {
+    await go(path);
+    checks[name + "_enters"] = await waitText(marker);
+    checks[name + "_notice_not_wall"] = await js("const t = document.body.innerText; return t.includes('ยังไม่ได้เปิดใช้ MFA') && !t.includes('ต้องยืนยัน MFA ก่อนเข้าใช้')");
+    checks[name + "_no_redirect_to_setup"] = await js("return location.pathname.startsWith('/dashboard') && !location.pathname.startsWith('/dashboard/account')");
+  }
+  await shot("no-mfa-notice");
+  await login("super", { aal: "aal1" });
+  await go("/dashboard/integrations");
+  checks.enrolled_unverified_still_blocked = await waitText("ต้องยืนยัน MFA ก่อนเข้าใช้");
   await login("staff");
   await go("/dashboard/integrations");
   checks.non_super_admin_blocked = await waitText("คุณไม่มีสิทธิ์เข้าถึงหน้านี้");

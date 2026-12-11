@@ -6,6 +6,8 @@ import { randomUUID } from "node:crypto";
 const b64u = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
 export const USERS = {
   super: { id: "00000000-0000-4000-8000-000000000001", email: "super@synthetic.invalid", role: "super_admin" },
+  // A Super Admin who has not enabled MFA (no TOTP factor): may look, may not change anything.
+  fresh: { id: "00000000-0000-4000-8000-000000000003", email: "fresh@synthetic.invalid", role: "super_admin", enrolled: false },
   staff: { id: "00000000-0000-4000-8000-000000000002", email: "staff@synthetic.invalid", role: "website_admin" },
 };
 
@@ -18,7 +20,7 @@ export function token(who, { aal = "aal2", totpAgeSeconds = 10 } = {}) {
 
 export const userObject = (u) => ({
   id: u.id, email: u.email, aud: "authenticated", role: "authenticated", app_metadata: { role: u.role }, user_metadata: {},
-  created_at: new Date().toISOString(), factors: [{ id: randomUUID(), factor_type: "totp", status: "verified", friendly_name: "synthetic", created_at: new Date().toISOString(), updated_at: new Date().toISOString() }],
+  created_at: new Date().toISOString(), factors: u.enrolled === false ? [] : [{ id: randomUUID(), factor_type: "totp", status: "verified", friendly_name: "synthetic", created_at: new Date().toISOString(), updated_at: new Date().toISOString() }],
 });
 
 function tables(installed) {

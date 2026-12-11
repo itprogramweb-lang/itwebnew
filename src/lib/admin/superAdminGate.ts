@@ -1,9 +1,10 @@
 import "server-only";
 
 import { NextResponse, type NextRequest } from "next/server";
-import { getAuthenticatedProfile } from "@/lib/serverAuth";
+import { getAuthenticatedSession } from "@/lib/serverAuth";
 import { decodeJwtClaims, hasAal2, isAllowedOrigin, isFreshTotp } from "@/lib/infra/policy";
 import { trustedOrigins } from "@/lib/siteConfig";
+import { mfaEnrollmentPolicy, mustVerifyToLook } from "@/lib/mfaPolicy";
 
 const NO_STORE = { "Cache-Control": "private, no-store", Vary: "Authorization" };
 const RATE = new Map<string, number[]>();
@@ -21,25 +22,31 @@ export function rateLimited(key: string, limit: number) {
   return hits.length > limit;
 }
 
-export type AdminActor = { id: string; email: string; role: "super_admin"; aal: "aal2" };
+export type AdminActor = { id: string; email: string; role: "super_admin"; aal: "aal1" | "aal2" };
 
 type Gate =
   | { error: NextResponse; actor?: undefined; fresh?: undefined }
   | { error?: undefined; actor: AdminActor; fresh: boolean };
 
-/** Login → active Super Admin → token subject matches → MFA (aal2). */
-export async function authorizeSuperAdmin(request: NextRequest): Promise<Gate> {
+/**
+ * Login → active Super Admin → token subject matches → MFA.
+ * MFA enrollment is optional by default: an account without a TOTP factor may read (aal1). An enrolled account must
+ * always present aal2, `MFA_ENROLLMENT_POLICY=required` demands aal2 from everyone, and every state-changing
+ * request (`write`) needs aal2 whatever the policy.
+ */
+export async function authorizeSuperAdmin(request: NextRequest, write = false): Promise<Gate> {
   const header = request.headers.get("authorization") ?? "";
   if (!header.toLowerCase().startsWith("bearer ")) {
     return { error: adminJson({ error: "unauthorized", message: "กรุณาเข้าสู่ระบบ" }, 401) };
   }
-  let profile;
+  let session;
   try {
-    profile = await getAuthenticatedProfile(request);
+    session = await getAuthenticatedSession(request);
   } catch {
     return { error: adminJson({ error: "auth_unavailable", message: "ตรวจสอบสิทธิ์ไม่สำเร็จ" }, 503) };
   }
-  if (!profile) return { error: adminJson({ error: "unauthorized", message: "กรุณาเข้าสู่ระบบ" }, 401) };
+  const profile = session?.profile;
+  if (!session || !profile) return { error: adminJson({ error: "unauthorized", message: "กรุณาเข้าสู่ระบบ" }, 401) };
   if (profile.role !== "super_admin") {
     return { error: adminJson({ error: "forbidden", message: "เฉพาะ Super Admin เท่านั้น" }, 403) };
   }
@@ -48,11 +55,17 @@ export async function authorizeSuperAdmin(request: NextRequest): Promise<Gate> {
   if (!claims || claims.sub !== profile.id) {
     return { error: adminJson({ error: "unauthorized", message: "session ไม่ถูกต้อง" }, 401) };
   }
-  if (!hasAal2(claims)) {
-    return { error: adminJson({ error: "mfa_required", message: "ต้องยืนยัน MFA (TOTP) ก่อนใช้งาน" }, 403) };
+  const strong = hasAal2(claims);
+  if (!strong && (write || mustVerifyToLook(mfaEnrollmentPolicy(), session.mfaEnrolled))) {
+    return {
+      error: adminJson({
+        error: "mfa_required",
+        message: mustVerifyToLook(mfaEnrollmentPolicy(), session.mfaEnrolled) ? "ต้องยืนยัน MFA (TOTP) ก่อนใช้งาน" : "การสั่งงานต้องเปิดใช้ MFA ก่อน (ตั้งค่าที่หน้าบัญชีของฉัน)",
+      }, 403),
+    };
   }
   return {
-    actor: { id: profile.id, email: profile.email ?? "", role: "super_admin", aal: "aal2" },
+    actor: { id: profile.id, email: profile.email ?? "", role: "super_admin", aal: strong ? "aal2" : "aal1" },
     fresh: isFreshTotp(claims, Math.floor(Date.now() / 1000)),
   };
 }

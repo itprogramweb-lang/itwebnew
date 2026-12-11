@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import s from "@/frontend/infrastructure/infra.module.css";
 import { readMfaState, verifyTotp, type MfaState } from "@/frontend/infrastructure/client";
 import WorkspaceShell from "@/frontend/workspace/WorkspaceShell";
-import MfaGate from "@/frontend/workspace/MfaGate";
+import MfaGate, { MfaOptionalNotice, mfaBlocks } from "@/frontend/workspace/MfaGate";
 import { useSharedTheme } from "@/frontend/workspace/prefs";
 import { api, StudioContext, type Confirm, type StudioCtx } from "./data";
 import { GROUPS } from "./sections";
@@ -44,9 +44,9 @@ export default function IntegrationStudio({ section }: { section: string }) {
         <div className="px-4 lg:px-8 py-6 max-w-6xl">
           {mfa === null ? (
             <div className={cn("flex items-center justify-center gap-2 py-24 text-sm", s.muted)}><Loader2 className="w-4 h-4 animate-spin" />กำลังตรวจสอบสิทธิ์และ MFA...</div>
-          ) : mfa.aal !== "aal2" ? (
+          ) : mfaBlocks(mfa) ? (
             <MfaGate title="ศูนย์จัดการ AI และระบบเชื่อมต่อ" mfa={mfa} onVerified={() => void readMfa()} />
-          ) : PAGES[section]?.()}
+          ) : <><MfaOptionalNotice mfa={mfa} />{PAGES[section]?.()}</>}
         </div>
         {pending && <ConfirmDialog action={pending} onClose={() => setPending(null)} onDone={(data) => { setPending(null); showToast("ดำเนินการสำเร็จ"); pending.onDone?.(data); refresh(); }} />}
         {toast && <div className={s.toast} role="status" style={{ borderLeft: `3px solid var(${toast.ok ? "--ic-ok" : "--ic-bad"})` }}>{toast.msg}</div>}

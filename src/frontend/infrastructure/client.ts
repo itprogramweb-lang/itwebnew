@@ -32,13 +32,14 @@ async function call<T>(method: "GET" | "POST", op: string, args: Record<string, 
 export const infraGet = <T,>(op: string, args: Record<string, unknown> = {}) => call<T>("GET", op, args);
 export const infraPost = <T,>(op: string, args: Record<string, unknown> = {}) => call<T>("POST", op, args);
 
-export type MfaState = { aal: string | null; hasFactor: boolean; factorId: string | null; freshUntil: number | null };
+export type MfaState = { aal: string | null; hasFactor: boolean; factorId: string | null; freshUntil: number | null; policy?: "optional" | "required" };
 
 export async function readMfaState(): Promise<MfaState> {
   const supabase = createBrowserSupabaseClient();
-  const [{ data: aal }, { data: factors }] = await Promise.all([
+  const [{ data: aal }, { data: factors }, policy] = await Promise.all([
     supabase.auth.mfa.getAuthenticatorAssuranceLevel(),
     supabase.auth.mfa.listFactors(),
+    fetch("/api/auth/mfa-policy", { cache: "no-store" }).then((r) => r.json() as Promise<{ policy?: string }>).then((j) => (j.policy === "required" ? "required" as const : "optional" as const)).catch(() => "optional" as const),
   ]);
   const factor = factors?.totp?.find((f) => f.status === "verified") ?? null;
   const totp: number[] = [];
@@ -51,6 +52,7 @@ export async function readMfaState(): Promise<MfaState> {
     hasFactor: !!factor,
     factorId: factor?.id ?? null,
     freshUntil: aal?.currentLevel === "aal2" && latest ? (latest + 15 * 60) * 1000 : null,
+    policy,
   };
 }
 
