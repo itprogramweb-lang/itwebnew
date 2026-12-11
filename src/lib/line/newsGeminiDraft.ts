@@ -1,6 +1,7 @@
 import "server-only";
 
-import { generateGeminiJson } from "@/lib/ai/gemini";
+import { resolveAiRuntime } from "@/lib/integrations/runtime";
+import { composeLineNewsPrompt } from "@/lib/integrations/prompt";
 import type { ParsedLineNewsForm } from "@/lib/line/newsFormParser";
 
 const LINE_NEWS_GEMINI_MAX_OUTPUT_TOKENS = 3072;
@@ -174,50 +175,33 @@ function normalizeGeminiTextOutput(
   };
 }
 
-function buildPrompt(draft: ParsedLineNewsForm, options: { retry?: boolean } = {}) {
-  return [
-    "คุณคือผู้ช่วยเรียบเรียงข่าวประชาสัมพันธ์ภาษาไทยของสาขาวิชาในมหาวิทยาลัย",
-    options.retry
-      ? "รอบนี้ต้องตอบ JSON object สั้นมากเท่านั้น ห้ามมี Markdown ห้ามมี code fence ห้ามมีคำอธิบายก่อนหรือหลัง JSON"
-      : "ให้ตอบกลับเป็น JSON object เท่านั้นเป็นลำดับแรก ห้ามมี Markdown ห้ามมี code fence ห้ามมีคำอธิบายก่อนหรือหลัง JSON",
-    "ถ้าไม่สามารถตอบเป็น JSON ได้ ให้ตอบเฉพาะเนื้อหาข่าวที่เรียบเรียงแล้วเท่านั้น ไม่ต้องมีหัวข้อหรือคำอธิบายประกอบ",
-    "schema ที่ต้องใช้: {\"title\":\"\",\"excerpt\":\"\",\"content\":\"\",\"category\":\"\",\"image_alt\":\"\",\"missingFields\":[],\"warnings\":[]}",
-    "ข้อกำหนด:",
-    "- ใช้ภาษาไทย สุภาพ เป็นทางการ อ่านง่าย เหมาะกับประชาสัมพันธ์มหาวิทยาลัย/สาขาวิชา",
-    "- ใช้เฉพาะข้อเท็จจริงที่ผู้ดูแลให้มาเท่านั้น",
-    "- ห้ามแต่งวันที่ สถานที่ ชื่อบุคคล ผู้จัด ตารางเวลา ลิงก์ ตัวเลข หรือข้อกล่าวอ้างเพิ่มเติม",
-    "- ถ้าข้อมูลสำคัญขาด ให้ใส่ชื่อฟิลด์ใน missingFields แต่อย่าแต่งเติมเอง",
-    "- ปรับถ้อยคำโดยรักษาความหมายเดิม",
-    "- title ยาวไม่เกิน 80 ตัวอักษร",
-    "- excerpt คือ สรุปสั้น ยาวไม่เกิน 120 ตัวอักษร และเป็นหนึ่งประโยคสมบูรณ์",
-    "- content เป็นเนื้อหาข่าว 1 ย่อหน้าสั้น ไม่เกิน 500 ตัวอักษร",
-    "- ไม่ต้องส่ง content_html ระบบจะสร้าง HTML ปลอดภัยจาก content เอง",
-    "- ห้ามใช้คำว่า คำโปรย ในข้อความที่ส่งกลับ",
-    "- ถ้าไม่แน่ใจ ให้คงข้อความเดิมจากผู้ดูแลและใส่คำเตือนใน warnings",
-    "",
-    "ข้อมูลจากผู้ดูแล:",
-    JSON.stringify({
-      title: draft.title,
-      category: draft.category,
-      excerpt: draft.excerpt,
-      content: draft.content,
-      notesForAi: draft.notesForAi,
-    }),
-  ].join("\n");
-}
+const BLOCKED_WARNINGS = {
+  disabled: "ปิดการใช้ AI อยู่ ระบบจะแสดงตัวอย่างจากข้อมูลที่กรอกโดยตรง",
+  daily_limit: "ระบบใช้ AI ครบโควตารวมของวันนี้แล้ว จึงแสดงตัวอย่างจากข้อมูลที่กรอกโดยตรง",
+  free_only: "ไม่มีโมเดลที่ยืนยันว่าใช้ฟรีได้ จึงแสดงตัวอย่างจากข้อมูลที่กรอกโดยตรง",
+  budget: "ถึงเพดานงบประมาณ AI แล้ว จึงแสดงตัวอย่างจากข้อมูลที่กรอกโดยตรง",
+  unavailable: "ตรวจสอบนโยบาย AI ไม่ได้ จึงแสดงตัวอย่างจากข้อมูลที่กรอกโดยตรง",
+} as const;
 
 export async function generateLineNewsAiDraft(
-  draft: ParsedLineNewsForm
+  draft: ParsedLineNewsForm,
+  options: { rules?: string | null } = {}
 ): Promise<NewsDraftAiOutput> {
-  let result = await generateGeminiJson<Partial<NewsDraftAiOutput>>(
-    buildPrompt(draft),
-    { maxOutputTokens: LINE_NEWS_GEMINI_MAX_OUTPUT_TOKENS }
+  const runtime = await resolveAiRuntime("line_news_draft");
+  if (!runtime.allowed) {
+    return fallbackOutput(draft, BLOCKED_WARNINGS[runtime.reason], undefined, `ai_policy_${runtime.reason}`);
+  }
+  const rules = options.rules === undefined ? runtime.rules : options.rules;
+
+  let result = await runtime.generate<Partial<NewsDraftAiOutput>>(
+    composeLineNewsPrompt(draft, { rules }),
+    LINE_NEWS_GEMINI_MAX_OUTPUT_TOKENS
   );
 
   if (!result.ok && result.reason === "gemini_max_tokens") {
-    result = await generateGeminiJson<Partial<NewsDraftAiOutput>>(
-      buildPrompt(draft, { retry: true }),
-      { maxOutputTokens: LINE_NEWS_GEMINI_RETRY_MAX_OUTPUT_TOKENS }
+    result = await runtime.generate<Partial<NewsDraftAiOutput>>(
+      composeLineNewsPrompt(draft, { rules, retry: true }),
+      LINE_NEWS_GEMINI_RETRY_MAX_OUTPUT_TOKENS
     );
   }
 

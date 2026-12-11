@@ -49,6 +49,11 @@ export type GeminiJsonResult<T> =
 
 export type GenerateGeminiJsonOptions = {
   maxOutputTokens?: number;
+  /** Overrides from Integration Studio; each defaults to the server environment. */
+  model?: string;
+  apiKey?: string | null;
+  timeoutMs?: number;
+  onUsage?: (usage: { promptTokens: number | null; outputTokens: number | null }) => void;
 };
 
 type GeminiGenerateContentResponse = {
@@ -61,6 +66,7 @@ type GeminiGenerateContentResponse = {
     };
   }>;
   promptFeedback?: unknown;
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
   error?: {
     code?: number;
     message?: string;
@@ -79,14 +85,14 @@ type GeminiJsonParseResult =
       parseStage: "failed";
     };
 
-function getGeminiModel() {
+export function getGeminiModel() {
   return (
     process.env.GEMINI_MODEL_TEXT?.trim().replace(/^models\//, "") ||
     DEFAULT_GEMINI_TEXT_MODEL
   );
 }
 
-function getAiNewsEnabled() {
+export function getAiNewsEnabled() {
   return process.env.AI_NEWS_ENABLED?.trim().toLowerCase() !== "false";
 }
 
@@ -253,9 +259,9 @@ export async function generateGeminiJson<T>(
   prompt: string,
   options: GenerateGeminiJsonOptions = {}
 ): Promise<GeminiJsonResult<T>> {
-  const model = getGeminiModel();
+  const model = options.model ?? getGeminiModel();
   const enabled = getAiNewsEnabled();
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey = options.apiKey === undefined ? process.env.GEMINI_API_KEY?.trim() : options.apiKey;
   const maxOutputTokens =
     options.maxOutputTokens ?? DEFAULT_GEMINI_MAX_OUTPUT_TOKENS;
 
@@ -291,12 +297,15 @@ export async function generateGeminiJson<T>(
     const response = await fetch(
       `https://generativelanguage.googleapis.com/${GEMINI_API_VERSION}/models/${encodeURIComponent(
         model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      )}:generateContent`,
       {
         method: "POST",
         headers: {
           "content-type": "application/json",
+          "x-goog-api-key": apiKey,
         },
+        redirect: "error",
+        signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
         body: JSON.stringify({
           generationConfig: {
             temperature: 0.2,
@@ -336,6 +345,10 @@ export async function generateGeminiJson<T>(
     const json = (await response.json().catch(() => null)) as
       | GeminiGenerateContentResponse
       | null;
+    options.onUsage?.({
+      promptTokens: json?.usageMetadata?.promptTokenCount ?? null,
+      outputTokens: json?.usageMetadata?.candidatesTokenCount ?? null,
+    });
     const hasCandidates = Boolean(json?.candidates?.length);
     const finishReason = json?.candidates?.[0]?.finishReason;
     const text = json?.candidates?.[0]?.content?.parts

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { loadAiSettings } from "@/lib/integrations/store";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 
 const DEFAULT_DAILY_LIMIT = 10;
@@ -28,7 +29,7 @@ function isMissingTableError(error: { code?: string } | null) {
 export async function checkLineNewsAiDailyLimit(
   userId: string
 ): Promise<AiUsageLimitResult> {
-  const limit = getDailyLimit();
+  const limit = (await loadAiSettings()).value.perUserDailyLimit ?? getDailyLimit();
   const admin = createSupabaseAdminClient();
   const { count, error } = await admin
     .from("line_ai_usage_logs")
