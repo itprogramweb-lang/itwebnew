@@ -41,7 +41,7 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function LoadingCards({ n = 4 }: { n?: number }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true" aria-label="กำลังโหลดข้อมูล">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" role="status" aria-busy="true" aria-label="กำลังโหลดข้อมูล">
       {Array.from({ length: n }, (_, i) => (
         <div key={i} className={s.card}><Skeleton className="h-3 w-24" /><Skeleton className="h-8 w-32 mt-3" /><Skeleton className="h-3 w-40 mt-3" /></div>
       ))}
