@@ -2,7 +2,7 @@ import "server-only";
 
 import { generateGeminiJson, getAiNewsEnabled, getGeminiModel, type GeminiJsonResult } from "@/lib/ai/gemini";
 import { decideAi, shouldTryFallback } from "./policy";
-import { loadActivePrompt, loadAiSettings, loadUsage, logAiRequest, resolveGeminiKey, touchCredential } from "./store";
+import { loadActivePrompt, loadAiSettings, loadUsage, logAiRequest, resolveProviderKey, touchCredential } from "./store";
 
 export type AiRuntime =
   | { allowed: false; reason: "disabled" | "daily_limit" | "free_only" | "budget" | "unavailable" }
@@ -35,7 +35,11 @@ export async function resolveAiRuntime(task: "line_news_draft"): Promise<AiRunti
   const decision = decideAi(policy, defaultModel, usage);
   if (!decision.allowed) return decision;
 
-  const [credential, rules] = await Promise.all([resolveGeminiKey(), loadActivePrompt(task)]);
+  const [resolved, rules] = await Promise.all([
+    Promise.all(decision.targets.map(async (t) => [t.provider, await resolveProviderKey(t.provider)] as const)),
+    loadActivePrompt(task),
+  ]);
+  const credentials = new Map(resolved);
 
   return {
     allowed: true,
@@ -43,12 +47,14 @@ export async function resolveAiRuntime(task: "line_news_draft"): Promise<AiRunti
     models: decision.models,
     async generate<T>(prompt: string, defaultMaxOutputTokens: number) {
       let result!: GeminiJsonResult<T>;
-      for (const [index, model] of decision.models.entries()) {
+      for (const [index, { provider, model }] of decision.targets.entries()) {
+        const credential = credentials.get(provider)!;
         const started = Date.now();
         let tokens = { promptTokens: null as number | null, outputTokens: null as number | null };
         result = await generateGeminiJson<T>(prompt, {
           maxOutputTokens: policy.maxOutputTokens ?? defaultMaxOutputTokens,
           model,
+          provider,
           apiKey: credential.key,
           timeoutMs: policy.timeoutSeconds * 1000,
           onUsage: (u) => { tokens = u; },
@@ -56,7 +62,7 @@ export async function resolveAiRuntime(task: "line_news_draft"): Promise<AiRunti
         const reason = result.ok ? null : result.reason;
         if (credential.key && getAiNewsEnabled()) {
           await logAiRequest({
-            task, provider: "gemini", model, ok: result.ok, reason,
+            task, provider, model, ok: result.ok, reason,
             latency_ms: Date.now() - started, prompt_tokens: tokens.promptTokens, output_tokens: tokens.outputTokens,
             fallback: index > 0,
           });

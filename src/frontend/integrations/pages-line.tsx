@@ -1,4 +1,5 @@
 "use client";
+import { ConfigHistory, JobQueue } from "./config";
 import { useState } from "react";
 import Link from "next/link";
 import { Loader2, PlugZap } from "lucide-react";
@@ -83,7 +84,7 @@ export function LinePage() {
 
 const DRAFT_STATUS: Record<string, string> = { pending: "รอดำเนินการ", previewed: "รอยืนยัน", published: "เผยแพร่/บันทึกแล้ว", cancelled: "ยกเลิก", expired: "หมดอายุ" };
 
-export function JobsPage() {
+function DraftQueue() {
   const read = useRead<Line>("line");
   const { confirm } = useStudio();
   const [filter, setFilter] = useState<"all" | "open" | "stuck">("all");
@@ -118,6 +119,15 @@ function WebhookTest() {
     toast(ok ? "ผ่าน: รับลายเซ็นถูกต้อง และปฏิเสธลายเซ็นปลอม" : `ไม่ผ่าน: รับของจริง ${r.data.acceptsValid ? "ได้" : "ไม่ได้"}, ปฏิเสธของปลอม ${r.data.rejectsForged ? "ได้" : "ไม่ได้"}`, ok);
   };
   return <button type="button" className={cn(s.btn, s.btnSm, "mt-3")} onClick={run}>ทดสอบการตรวจลายเซ็นภายในระบบ (ไม่ส่งอะไรออก)</button>;
+}
+
+export function JobsPage() {
+  return (
+    <>
+      <DraftQueue />
+      <JobQueue />
+    </>
+  );
 }
 
 export function WebhooksPage() {
@@ -171,6 +181,7 @@ export function SettingsPage() {
             </button>
           </div>
         </Card>
+        <ConfigHistory />
         <Card title="การแสดงผลของ workspace"><Seg label="ธีม" value={theme} onChange={setTheme} options={[{ value: "light", label: "สว่าง" }, { value: "dark", label: "มืด" }, { value: "system", label: "ตามระบบ" }]} /></Card>
       </>
     )}</Loaded>

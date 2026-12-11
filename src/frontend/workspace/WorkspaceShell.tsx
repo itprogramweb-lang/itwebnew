@@ -129,10 +129,49 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
             </button>
           </div>
         </header>
-        <main className={w.content} tabIndex={0} aria-label="เนื้อหาหลัก">{children}</main>
+        <main className={w.content} tabIndex={0} aria-label="เนื้อหาหลัก">
+          {activeId === "overview" && (
+            <QuickActions items={paletteItems} chosen={prefs.quick[workspace] ?? []}
+              onChange={(next) => update((c) => ({ ...c, quick: { ...c.quick, [workspace]: next } }))} />
+          )}
+          {children}
+        </main>
       </div>
       {palette && <Palette items={paletteItems} onClose={() => setPalette(false)} />}
     </div>
+  );
+}
+
+/** Operator-chosen shortcuts: only entries that already exist in the command palette, run the same way. */
+function QuickActions({ items, chosen, onChange }: { items: PaletteItem[]; chosen: string[]; onChange: (keys: string[]) => void }) {
+  const [editing, setEditing] = useState(false);
+  const picked = chosen.map((k) => items.find((i) => i.key === k)).filter((i): i is PaletteItem => !!i);
+  const move = (index: number, by: number) => {
+    const next = picked.map((i) => i.key);
+    [next[index], next[index + by]] = [next[index + by], next[index]];
+    onChange(next);
+  };
+  return (
+    <section aria-label="ปุ่มลัด" className="px-4 lg:px-8 pt-4 max-w-6xl">
+      <div className="flex flex-wrap items-center gap-2">
+        {picked.map((i) => <button key={i.key} type="button" className={cn(s.btn, s.btnSm)} onClick={i.run}>{i.label}</button>)}
+        <button type="button" className={cn(s.btn, s.btnSm)} aria-expanded={editing} onClick={() => setEditing((e) => !e)}><Star className="w-3.5 h-3.5" />{editing ? "เสร็จ" : picked.length ? "แก้ปุ่มลัด" : "เพิ่มปุ่มลัด"}</button>
+      </div>
+      {editing && (
+        <div className={cn(s.card, "mt-2")}>
+          {picked.length > 0 && <ol className="mb-3 space-y-1 text-sm">{picked.map((i, n) => (
+            <li key={i.key} className="flex items-center justify-between gap-2"><span>{n + 1}. {i.label}</span><span className="flex gap-1">
+              <button type="button" className={cn(s.btn, s.btnSm)} disabled={n === 0} onClick={() => move(n, -1)} aria-label={`เลื่อนขึ้น: ${i.label}`}>↑</button>
+              <button type="button" className={cn(s.btn, s.btnSm)} disabled={n === picked.length - 1} onClick={() => move(n, 1)} aria-label={`เลื่อนลง: ${i.label}`}>↓</button>
+            </span></li>
+          ))}</ol>}
+          <fieldset className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3 text-sm"><legend className={cn("text-xs mb-1", s.muted)}>เลือกได้ไม่เกิน 12 รายการ</legend>
+            {items.map((i) => <label key={i.key} className="flex items-center gap-2"><input type="checkbox" checked={chosen.includes(i.key)} disabled={!chosen.includes(i.key) && picked.length >= 12}
+              onChange={(e) => onChange(e.target.checked ? [...picked.map((p) => p.key), i.key] : chosen.filter((k) => k !== i.key))} />{i.label}</label>)}
+          </fieldset>
+        </div>
+      )}
+    </section>
   );
 }
 

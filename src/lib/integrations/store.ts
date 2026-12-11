@@ -6,6 +6,7 @@ import {
   type AiSettings, type LineSettings, type Usage,
 } from "./policy";
 import { open, parseVaultKey } from "./vault";
+import { modelKey, PROVIDERS, type ProviderId } from "@/lib/ai/providers";
 
 export type DbError = { code?: string; message?: string } | null;
 
@@ -42,14 +43,14 @@ export const vaultKey = () => parseVaultKey(process.env.INTEGRATION_VAULT_KEY);
 export const credentialContext = (id: string, provider: string) => `${provider}:${id}`;
 
 /** The active vault credential if one exists and can be decrypted, otherwise the server environment key. */
-export async function resolveGeminiKey(): Promise<{ key: string | null; source: "vault" | "env" | "none"; credentialId?: string }> {
-  const env = process.env.GEMINI_API_KEY?.trim() || null;
+export async function resolveProviderKey(provider: ProviderId): Promise<{ key: string | null; source: "vault" | "env" | "none"; credentialId?: string }> {
+  const env = process.env[PROVIDERS[provider].env]?.trim() || null;
   const fromEnv = { key: env, source: env ? ("env" as const) : ("none" as const) };
   const master = vaultKey();
   if (!master) return fromEnv;
   try {
     const { data } = await createSupabaseAdminClient().from("integration_credentials")
-      .select("id,provider,ciphertext,iv,auth_tag").eq("provider", "gemini").eq("status", "active").maybeSingle();
+      .select("id,provider,ciphertext,iv,auth_tag").eq("provider", provider).eq("status", "active").maybeSingle();
     if (!data) return fromEnv;
     return { key: open(master, data, credentialContext(data.id, data.provider)), source: "vault", credentialId: data.id };
   } catch {
@@ -65,12 +66,13 @@ export async function loadUsage(prices: AiSettings["prices"], freeModels: string
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
   const admin = createSupabaseAdminClient();
   const today = await admin.from("ai_request_logs").select("id", { count: "exact", head: true }).gte("created_at", dayStart);
-  const month = await admin.from("ai_request_logs").select("model,prompt_tokens,output_tokens").eq("ok", true).gte("created_at", monthStart).limit(10000);
+  const month = await admin.from("ai_request_logs").select("provider,model,prompt_tokens,output_tokens").eq("ok", true).gte("created_at", monthStart).limit(10000);
   if (today.error || month.error) return { requestsToday: Number.MAX_SAFE_INTEGER, monthCostUsd: null };
   let cost: number | null = (month.data?.length ?? 0) >= 10000 ? null : 0;
   for (const row of month.data ?? []) {
-    if (cost === null || freeModels.includes(row.model)) continue;
-    const c = estimateCostUsd(prices, row.model, row.prompt_tokens, row.output_tokens);
+    const key = modelKey(row.provider, row.model);
+    if (cost === null || freeModels.includes(key)) continue;
+    const c = estimateCostUsd(prices, key, row.prompt_tokens, row.output_tokens);
     cost = c === null ? null : cost + c;
   }
   return { requestsToday: today.count ?? 0, monthCostUsd: cost };

@@ -90,7 +90,7 @@ try {
   checks.sidebar_original_order_plus_two = JSON.stringify(labels) === JSON.stringify(["ภาพรวม", "สไลด์หน้าแรก", "ข่าว/ประกาศ", "บุคลากร", "หลักสูตร", "รายวิชา", "อุปกรณ์และห้องปฏิบัติการ", "ผลงานนักศึกษา", "ผลงานอาจารย์", "ข้อร้องเรียน", "ผู้ใช้งาน", "จัดการหน้าเว็บ", "ปรับธีมเว็บไซต์", "ตั้งค่าเว็บไซต์", "ศูนย์ควบคุมเซิร์ฟเวอร์", "ศูนย์จัดการ AI และระบบเชื่อมต่อ"]);
   await shot("legacy-dashboard-sidebar");
 
-  const pages = [["infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["providers", "/dashboard/integrations/providers", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["credentials", "/dashboard/integrations/credentials", "Gemini API key"], ["usage", "/dashboard/integrations/usage", "แยกตามโมเดล"]];
+  const pages = [["infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["providers", "/dashboard/integrations/providers", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["credentials", "/dashboard/integrations/credentials", "API key ใน Vault"], ["usage", "/dashboard/integrations/usage", "แยกตามโมเดล"]];
   for (const [name, path, marker] of pages) {
     await go(path);
     checks[`${name}_loads`] = await waitText(marker);
@@ -123,7 +123,7 @@ try {
   checks.wizard_steps = await js("return [...document.querySelectorAll('ol li')].length");
   checks.wizard_activate_blocked_before_approval = await js("return [...document.querySelectorAll('ol li')].find(l => l.innerText.includes('เปิดใช้ผ่านกลไก')).innerText.includes('ติดเงื่อนไข')");
   await shot("desktop-domain-wizard");
-  for (const [name, path, marker] of [["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["credentials", "/dashboard/integrations/credentials", "Gemini API key"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["overview", "/dashboard/infrastructure", "ภาพรวมระบบ"]]) {
+  for (const [name, path, marker] of [["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["credentials", "/dashboard/integrations/credentials", "API key ใน Vault"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["overview", "/dashboard/infrastructure", "ภาพรวมระบบ"]]) {
     await go(path);
     await waitText(marker);
     await audit(name);
@@ -136,8 +136,29 @@ try {
   await waitText("แยกตามโมเดล");
   await audit("usage");
   await shot("desktop-usage-errors");
+  await go("/dashboard/integrations/jobs");
+  checks.job_queue_loads = await waitText("การตั้งเวลาและการเก็บข้อมูล");
+  await audit("jobs");
+  await shot("desktop-jobs");
+  await go("/dashboard/integrations/settings");
+  checks.config_history_loads = await waitText("ประวัติค่าตั้งและการย้อนกลับ");
+  await audit("settings");
+  await go("/dashboard/integrations/providers");
+  await waitText("ผู้ให้บริการสำรอง");
+  await audit("providers");
+  await go("/dashboard/integrations/credentials");
+  await waitText("API key ใน Vault");
+  await audit("credentials");
   await go("/dashboard/integrations");
   await waitText("โมเดลหลัก");
+  await js("[...document.querySelectorAll('main button')].find(b => b.innerText.includes('เพิ่มปุ่มลัด')).click()");
+  await sleep(300);
+  await js("[...document.querySelectorAll('[aria-label=\"ปุ่มลัด\"] label')].find(l => l.innerText.includes('Prompt Studio')).querySelector('input').click()");
+  await audit("quick_actions");
+  await shot("desktop-quick-actions");
+  await go("/dashboard/integrations");
+  await waitText("โมเดลหลัก");
+  checks.quick_action_persists = await js("return [...document.querySelectorAll('[aria-label=\"ปุ่มลัด\"] button')].some(b => b.innerText.trim() === 'Prompt Studio')");
   await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))");
   await sleep(500);
   checks.command_palette = await js("return !!document.querySelector('[aria-label=\"Command palette\"]')");

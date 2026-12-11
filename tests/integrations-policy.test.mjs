@@ -10,12 +10,12 @@ const settings = (patch) => ({ ...DEFAULT_AI_SETTINGS, ...patch });
 const usage = (patch) => ({ requestsToday: 0, monthCostUsd: 0, ...patch });
 
 test("defaults keep the configured server model", () => {
-  assert.deepEqual(decideAi(DEFAULT_AI_SETTINGS, "m-default", usage()), { allowed: true, models: ["m-default"] });
+  assert.deepEqual(decideAi(DEFAULT_AI_SETTINGS, "m-default", usage()), { allowed: true, models: ["m-default"], targets: [{ provider: "gemini", model: "m-default" }] });
 });
 
 test("free only fails closed for models nobody attested as free", () => {
   assert.deepEqual(decideAi(settings({ freeOnly: true }), "m-default", usage()), { allowed: false, reason: "free_only" });
-  assert.deepEqual(decideAi(settings({ freeOnly: true, fallbackModel: "m-free", freeEligibleModels: ["m-free"] }), "m-paid", usage()), { allowed: true, models: ["m-free"] });
+  assert.deepEqual(decideAi(settings({ freeOnly: true, fallbackModel: "m-free", freeEligibleModels: ["m-free"] }), "m-paid", usage()), { allowed: true, models: ["m-free"], targets: [{ provider: "gemini", model: "m-free" }] });
 });
 
 test("budget blocks unknown prices, unknown spend and exhausted spend", () => {

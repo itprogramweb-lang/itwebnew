@@ -7,10 +7,13 @@ import { getAiNewsEnabled, getGeminiModel } from "@/lib/ai/gemini";
 import { generateLineNewsAiDraft } from "@/lib/line/newsGeminiDraft";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import type { AdminActor } from "@/lib/admin/superAdminGate";
+import { isProviderId, listModels, modelKey, PROVIDER_IDS, PROVIDERS, type ProviderId } from "@/lib/ai/providers";
 import { decideAi, estimateCostUsd, isUuid, maskId, parseAiSettings, parseLineSettings } from "./policy";
+import { isJobKind, JOB_KINDS, parseJobSettings } from "./jobsPolicy";
+import { enqueue, loadJobSettings, runDueJobs } from "./jobs";
 import { DEFAULT_LINE_NEWS_RULES, parsePromptRules } from "./prompt";
 import {
-  credentialContext, isMissingSchema, loadActivePrompt, loadAiSettings, loadLineSettings, loadUsage, resolveGeminiKey, vaultKey, type DbError,
+  credentialContext, isMissingSchema, loadActivePrompt, loadAiSettings, loadLineSettings, loadUsage, resolveProviderKey, vaultKey, type DbError,
 } from "./store";
 import { isPlausibleApiKey, open, seal } from "./vault";
 
@@ -58,23 +61,17 @@ async function lineCheck(path: string) {
   }
 }
 
-async function geminiModels(key: string) {
-  const res = await fetch("https://generativelanguage.googleapis.com/v1beta/models?pageSize=200", {
-    headers: { "x-goog-api-key": key }, redirect: "error", signal: AbortSignal.timeout(15_000),
-  });
-  if (!res.ok) return { ok: false as const, status: res.status, models: [] };
-  const json = (await res.json()) as { models?: { name?: string; displayName?: string; inputTokenLimit?: number; outputTokenLimit?: number; supportedGenerationMethods?: string[] }[] };
-  return {
-    ok: true as const, status: res.status,
-    models: (json.models ?? []).filter((m) => m.supportedGenerationMethods?.includes("generateContent")).map((m) => ({
-      name: String(m.name ?? "").replace(/^models\//, ""), label: m.displayName ?? "", inputLimit: m.inputTokenLimit ?? null, outputLimit: m.outputTokenLimit ?? null,
-    })),
-  };
-}
+const providerArg = (v: unknown): ProviderId => {
+  if (v === undefined || v === null) return "gemini";
+  if (!isProviderId(v)) throw new OpError("bad_args", "ผู้ให้บริการไม่ถูกต้อง");
+  return v;
+};
+const modelsOf = (provider: ProviderId, key: string) => listModels(provider, key).catch(() => ({ ok: false, status: 0, models: [] }));
 
 const READS: Record<string, (args: Args) => Promise<unknown>> = {
   async overview() {
-    const [ai, line, key] = await Promise.all([loadAiSettings(), loadLineSettings(), resolveGeminiKey()]);
+    const [ai, line] = await Promise.all([loadAiSettings(), loadLineSettings()]);
+    const key = await resolveProviderKey(ai.value.provider);
     const since = new Date(Date.now() - 24 * 3600_000).toISOString();
     const [requests, events, drafts] = await Promise.all([
       optional(db().from("ai_request_logs").select("ok,fallback,latency_ms").gte("created_at", since).limit(2000)),
@@ -138,7 +135,8 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
   },
 
   async providers() {
-    const [ai, key] = await Promise.all([loadAiSettings(), resolveGeminiKey()]);
+    const ai = await loadAiSettings();
+    const key = await resolveProviderKey(ai.value.provider);
     const usage = ai.state === "ok" ? await loadUsage(ai.value.prices, ai.value.freeEligibleModels) : null;
     return {
       schema: ai.state,
@@ -146,6 +144,7 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
       serverModel: getGeminiModel(),
       serverEnabled: getAiNewsEnabled(),
       keySource: key.source,
+      providers: await Promise.all(PROVIDER_IDS.map(async (id) => ({ id, label: PROVIDERS[id].label, keySource: (await resolveProviderKey(id)).source }))),
       usage: usage && usage.requestsToday !== Number.MAX_SAFE_INTEGER ? usage : null,
       decision: ai.state === "ok" && usage ? decideAi(ai.value, getGeminiModel(), usage) : null,
     };
@@ -155,7 +154,7 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
     const rows = await optional(db().from("integration_credentials").select("id,provider,label,last4,status,created_at,last_validated_at,last_validation_status,last_used_at").order("created_at", { ascending: false }));
     return {
       available: rows.available, vaultConfigured: !!vaultKey(), items: rows.rows,
-      environment: ["GEMINI_API_KEY", "LINE_MESSAGING_CHANNEL_ACCESS_TOKEN", "LINE_MESSAGING_CHANNEL_SECRET", "LINE_LOGIN_CHANNEL_SECRET"].map((name) => ({ name, present: present(name) })),
+      environment: [...PROVIDER_IDS.map((id) => PROVIDERS[id].env), "LINE_MESSAGING_CHANNEL_ACCESS_TOKEN", "LINE_MESSAGING_CHANNEL_SECRET", "LINE_LOGIN_CHANNEL_SECRET"].map((name) => ({ name, present: present(name) })),
     };
   },
 
@@ -183,15 +182,34 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
     const since = new Date(Date.now() - days * 86400_000).toISOString();
     const [ai, rows] = await Promise.all([
       loadAiSettings(),
-      optional(db().from("ai_request_logs").select("task,model,ok,reason,latency_ms,prompt_tokens,output_tokens,fallback,created_at").gte("created_at", since).order("created_at", { ascending: false }).limit(5000)),
+      optional(db().from("ai_request_logs").select("task,provider,model,ok,reason,latency_ms,prompt_tokens,output_tokens,fallback,created_at").gte("created_at", since).order("created_at", { ascending: false }).limit(5000)),
     ]);
     return {
       available: rows.available, days, truncated: rows.rows.length >= 5000,
       rows: rows.rows.map((r) => {
-        const x = r as { model: string; prompt_tokens: number | null; output_tokens: number | null };
-        return { ...x, costUsd: ai.value.freeEligibleModels.includes(x.model) ? 0 : estimateCostUsd(ai.value.prices, x.model, x.prompt_tokens, x.output_tokens) };
+        const x = r as { provider: string; model: string; prompt_tokens: number | null; output_tokens: number | null };
+        const key = modelKey(x.provider, x.model);
+        return { ...x, model: key, costUsd: ai.value.freeEligibleModels.includes(key) ? 0 : estimateCostUsd(ai.value.prices, key, x.prompt_tokens, x.output_tokens) };
       }),
     };
+  },
+
+  async jobs() {
+    const [rows, settings] = await Promise.all([
+      optional(db().from("integration_jobs").select("id,kind,status,attempts,max_attempts,run_after,result,last_error,created_at,updated_at").order("created_at", { ascending: false }).limit(100)),
+      loadJobSettings(),
+    ]);
+    return {
+      available: rows.available, settings, items: rows.rows,
+      kinds: Object.entries(JOB_KINDS).map(([id, k]) => ({ id, ...k })),
+      schedulerConfigured: (process.env.INTEGRATION_JOBS_TOKEN?.trim().length ?? 0) >= 32,
+    };
+  },
+
+  async config() {
+    const [ai, line, jobs] = await Promise.all([loadAiSettings(), loadLineSettings(), loadJobSettings()]);
+    const history = await optional(db().from("integration_audit_log").select("id,actor_email,target,detail,created_at").eq("action", "settings.save").order("id", { ascending: false }).limit(60));
+    return { available: history.available && ai.state === "ok", current: { ai: ai.value, line: line.value, jobs }, history: history.rows };
   },
 
   async history() {
@@ -218,13 +236,15 @@ const ACTIONS: Record<string, Action> = {
   "settings.save": {
     fresh: true,
     async run(args, actor) {
-      const key = args.key === "ai" || args.key === "line" ? args.key : null;
+      const key = args.key === "ai" || args.key === "line" || args.key === "jobs" ? args.key : null;
       if (!key) throw new OpError("bad_args", "ประเภทการตั้งค่าไม่ถูกต้อง");
-      const parsed = key === "ai" ? parseAiSettings(args.value) : parseLineSettings(args.value);
+      const parsed = { ai: parseAiSettings, line: parseLineSettings, jobs: parseJobSettings }[key](args.value);
       if (!parsed.ok) throw new OpError("invalid", parsed.message);
+      const before = await db().from("integration_settings").select("value").eq("key", key).maybeSingle();
+      check(before.error);
       const { error } = await db().from("integration_settings").upsert({ key, value: parsed.value, updated_by: actor.id, updated_at: new Date().toISOString() });
       check(error);
-      await audit(actor, "settings.save", key, { value: parsed.value });
+      await audit(actor, "settings.save", key, { value: parsed.value, previous: before.data?.value ?? null });
       return { saved: true };
     },
   },
@@ -236,12 +256,13 @@ const ACTIONS: Record<string, Action> = {
       const label = typeof args.label === "string" ? args.label.trim() : "";
       if (!label || label.length > 80) throw new OpError("invalid", "กรุณาตั้งชื่อ (ไม่เกิน 80 ตัวอักษร)");
       if (!isPlausibleApiKey(args.secret)) throw new OpError("invalid", "รูปแบบ API key ไม่ถูกต้อง");
+      const provider = providerArg(args.provider);
       const id = randomUUID();
       const { error } = await db().from("integration_credentials").insert({
-        id, provider: "gemini", label, last4: args.secret.slice(-4), created_by: actor.id, ...seal(master, args.secret, credentialContext(id, "gemini")),
+        id, provider, label, last4: args.secret.slice(-4), created_by: actor.id, ...seal(master, args.secret, credentialContext(id, provider)),
       });
       check(error);
-      await audit(actor, "credential.add", id, { label });
+      await audit(actor, "credential.add", id, { label, provider });
       return { id };
     },
   },
@@ -285,7 +306,7 @@ const ACTIONS: Record<string, Action> = {
       } catch {
         throw new OpError("decrypt_failed", "ถอดรหัสไม่ได้ (กุญแจ vault อาจถูกเปลี่ยน)", 409);
       }
-      const result = await geminiModels(secret).catch(() => ({ ok: false as const, status: 0, models: [] }));
+      const result = await modelsOf(providerArg(row.provider), secret);
       const status = result.ok ? "ok" : result.status ? `http_${result.status}` : "network_error";
       await db().from("integration_credentials").update({ last_validated_at: new Date().toISOString(), last_validation_status: status }).eq("id", row.id);
       await audit(actor, "credential.test", row.id, { status });
@@ -294,12 +315,13 @@ const ACTIONS: Record<string, Action> = {
   },
   "provider.test": {
     fresh: false,
-    async run(_args, actor) {
-      const { key, source } = await resolveGeminiKey();
+    async run(args, actor) {
+      const provider = providerArg(args.provider);
+      const { key, source } = await resolveProviderKey(provider);
       if (!key) throw new OpError("not_configured", "ยังไม่มี API key ที่ใช้งานได้", 409);
       const started = Date.now();
-      const result = await geminiModels(key).catch(() => ({ ok: false as const, status: 0, models: [] }));
-      await audit(actor, "provider.test", "gemini", { ok: result.ok, status: result.status }).catch((e) => { if (!(e instanceof OpError && e.code === "not_installed")) throw e; });
+      const result = await modelsOf(provider, key);
+      await audit(actor, "provider.test", provider, { ok: result.ok, status: result.status }).catch((e) => { if (!(e instanceof OpError && e.code === "not_installed")) throw e; });
       return { ok: result.ok, status: result.status, latencyMs: Date.now() - started, keySource: source, models: result.models };
     },
   },
@@ -314,6 +336,39 @@ const ACTIONS: Record<string, Action> = {
         webhookActive: endpoint.ok ? endpoint.body?.active === true : null,
         secretConfigured: present("LINE_MESSAGING_CHANNEL_SECRET"),
       };
+    },
+  },
+  "job.enqueue": {
+    fresh: true,
+    async run(args, actor) {
+      if (!isJobKind(args.kind)) throw new OpError("bad_args", "ชนิดงานไม่ถูกต้อง");
+      const out = await enqueue(args.kind, actor.id, await loadJobSettings()).catch((e) => { check(e as DbError); throw e; });
+      await audit(actor, "job.enqueue", args.kind, { queued: out.queued });
+      return out;
+    },
+  },
+  "job.run": {
+    fresh: true,
+    async run(_args, actor) {
+      const ran = await runDueJobs().catch(() => { throw new OpError("db_error", "รันคิวงานไม่ได้ (ตรวจว่าติดตั้ง round52 แล้ว)", 502); });
+      await audit(actor, "job.run", null, { ran: ran.map((r) => `${r.kind}:${r.status}`) });
+      return { ran };
+    },
+  },
+  "job.update": {
+    fresh: true,
+    async run(args, actor) {
+      const id = uuidArg(args);
+      if (args.op !== "retry" && args.op !== "cancel") throw new OpError("bad_args", "คำสั่งไม่ถูกต้อง");
+      const retry = args.op === "retry";
+      const { data, error } = await db().from("integration_jobs")
+        .update(retry ? { status: "queued", attempts: 0, run_after: new Date().toISOString(), last_error: null } : { status: "cancelled" })
+        .eq("id", id).in("status", retry ? ["dead", "cancelled"] : ["queued"]).select("id");
+      if (error?.code === "23505") throw new OpError("already_open", "มีงานชนิดนี้รออยู่แล้ว", 409);
+      check(error);
+      if (!data?.length) throw new OpError("not_eligible", "สถานะของงานนี้ทำรายการไม่ได้", 409);
+      await audit(actor, `job.${args.op}`, id);
+      return { done: true };
     },
   },
   "webhook.test": {

@@ -33,7 +33,8 @@
     "round_student_courses_management.sql",
     "round_student_works_legacy_backfill.sql",
     "round_student_works_structure.sql",
-    "round_teacher_works_pdf_fields.sql"
+    "round_teacher_works_pdf_fields.sql",
+    "round52_providers_jobs.sql"
   ],
   "seedOnly": [
     "seed.sql",
@@ -67,6 +68,7 @@
     "round51_learning_facilities.sql": "learning_facilities",
     "round_student_courses_management.sql": "courses",
     "round_student_works_structure.sql": "student_works.work_type",
-    "round_teacher_works_pdf_fields.sql": "teacher_works.pdf_url"
+    "round_teacher_works_pdf_fields.sql": "teacher_works.pdf_url",
+    "round52_providers_jobs.sql": "integration_jobs"
   }
 }

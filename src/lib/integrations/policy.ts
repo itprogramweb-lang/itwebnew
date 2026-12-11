@@ -1,9 +1,13 @@
 // Pure AI/integration policy. No framework imports: unit-tested directly with `node --test`.
+import { isProviderId, modelKey, type ProviderId } from "../ai/providers.ts";
 
 export type ModelPrice = { inputPerMTok: number; outputPerMTok: number };
 
 export type AiSettings = {
   enabled: boolean;
+  provider: ProviderId;
+  /** null = same provider as the primary. */
+  fallbackProvider: ProviderId | null;
   /** When on, only models listed in freeEligibleModels may be called (fails closed). */
   freeOnly: boolean;
   /** null = keep the server's configured model. */
@@ -21,14 +25,15 @@ export type AiSettings = {
 export type LineSettings = { newsEnabled: boolean };
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
-  enabled: true, freeOnly: false, primaryModel: null, fallbackModel: null, freeEligibleModels: [],
+  enabled: true, provider: "gemini", fallbackProvider: null, freeOnly: false, primaryModel: null, fallbackModel: null, freeEligibleModels: [],
   maxOutputTokens: null, timeoutSeconds: 60, dailyRequestLimit: null, perUserDailyLimit: null,
   monthlyBudgetUsd: null, prices: {},
 };
 
 export const DEFAULT_LINE_SETTINGS: LineSettings = { newsEnabled: true };
 
-const MODEL_RE = /^[a-z0-9][a-z0-9._-]{1,63}$/;
+// "/" and ":" appear in some providers' ids; "//", "/." and ".." never do, so URLs and paths are refused.
+const MODEL_RE = /^(?!.*\.\.)[a-z0-9](?:[a-z0-9._-]|[:/](?![/.])){1,95}$/i;
 export const isModelName = (v: unknown): v is string => typeof v === "string" && MODEL_RE.test(v);
 
 type Result<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -47,6 +52,11 @@ export function parseAiSettings(raw: unknown): Result<AiSettings> {
   const primaryModel = model(raw.primaryModel);
   const fallbackModel = model(raw.fallbackModel);
   if (primaryModel === undefined || fallbackModel === undefined) return fail("ชื่อโมเดลไม่ถูกต้อง");
+  const provider = raw.provider ?? "gemini";
+  const fallbackProvider = raw.fallbackProvider || null;
+  if (!isProviderId(provider) || (fallbackProvider !== null && !isProviderId(fallbackProvider))) return fail("ผู้ให้บริการไม่ถูกต้อง");
+  if (provider !== "gemini" && !primaryModel) return fail("ผู้ให้บริการนี้ต้องระบุโมเดลหลัก");
+  if (fallbackProvider && !fallbackModel) return fail("ระบุผู้ให้บริการสำรองแล้วต้องระบุโมเดลสำรองด้วย");
   const list = raw.freeEligibleModels ?? [];
   if (!Array.isArray(list) || list.length > 30 || !list.every(isModelName)) return fail("รายชื่อโมเดลที่ยืนยันว่าฟรีไม่ถูกต้อง");
   const maxOutputTokens = optionalInt(raw.maxOutputTokens, 256, 8192);
@@ -71,7 +81,7 @@ export function parseAiSettings(raw: unknown): Result<AiSettings> {
   return {
     ok: true,
     value: {
-      enabled: raw.enabled !== false, freeOnly: raw.freeOnly === true, primaryModel, fallbackModel,
+      enabled: raw.enabled !== false, provider, fallbackProvider, freeOnly: raw.freeOnly === true, primaryModel, fallbackModel,
       freeEligibleModels: [...new Set(list as string[])], maxOutputTokens, timeoutSeconds,
       dailyRequestLimit, perUserDailyLimit, monthlyBudgetUsd, prices,
     },
@@ -92,23 +102,27 @@ export function estimateCostUsd(prices: AiSettings["prices"], model: string, inp
 
 export type Usage = { requestsToday: number; monthCostUsd: number | null };
 
-export type AiDecision = { allowed: true; models: string[] } | { allowed: false; reason: "disabled" | "daily_limit" | "free_only" | "budget" };
+export type AiTarget = { provider: ProviderId; model: string };
+export type AiDecision = { allowed: true; models: string[]; targets: AiTarget[] } | { allowed: false; reason: "disabled" | "daily_limit" | "free_only" | "budget" };
 
 /** Which models may be called right now, in order. Anything that cannot be established is refused. */
 export function decideAi(settings: AiSettings, defaultModel: string, usage: Usage): AiDecision {
   if (!settings.enabled) return { allowed: false, reason: "disabled" };
   if (settings.dailyRequestLimit !== null && usage.requestsToday >= settings.dailyRequestLimit) return { allowed: false, reason: "daily_limit" };
-  let models = [...new Set([settings.primaryModel ?? defaultModel, settings.fallbackModel].filter((m): m is string => !!m))];
+  const key = (t: AiTarget) => modelKey(t.provider, t.model);
+  const wanted: AiTarget[] = [{ provider: settings.provider, model: settings.primaryModel ?? defaultModel }];
+  if (settings.fallbackModel) wanted.push({ provider: settings.fallbackProvider ?? settings.provider, model: settings.fallbackModel });
+  let targets = wanted.filter((t, i) => wanted.findIndex((o) => key(o) === key(t)) === i);
   if (settings.freeOnly) {
-    models = models.filter((m) => settings.freeEligibleModels.includes(m));
-    if (!models.length) return { allowed: false, reason: "free_only" };
+    targets = targets.filter((t) => settings.freeEligibleModels.includes(key(t)));
+    if (!targets.length) return { allowed: false, reason: "free_only" };
   }
   if (settings.monthlyBudgetUsd !== null) {
     const exhausted = usage.monthCostUsd === null || usage.monthCostUsd >= settings.monthlyBudgetUsd;
-    models = models.filter((m) => settings.freeEligibleModels.includes(m) || (!exhausted && !!settings.prices[m]));
-    if (!models.length) return { allowed: false, reason: "budget" };
+    targets = targets.filter((t) => settings.freeEligibleModels.includes(key(t)) || (!exhausted && !!settings.prices[key(t)]));
+    if (!targets.length) return { allowed: false, reason: "budget" };
   }
-  return { allowed: true, models };
+  return { allowed: true, models: targets.map((t) => t.model), targets };
 }
 
 const FALLBACK_REASONS = new Set(["gemini_http_404_model_not_found", "gemini_http_429_quota_exceeded", "gemini_http_5xx", "gemini_network_error"]);

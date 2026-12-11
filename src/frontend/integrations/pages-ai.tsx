@@ -5,10 +5,12 @@ import { cn } from "@/lib/utils";
 import s from "@/frontend/infrastructure/infra.module.css";
 import { Card, KV, Notice, Seg, StatusPill } from "@/frontend/infrastructure/ui";
 import type { AiSettings } from "@/lib/integrations/policy";
+import { PROVIDER_IDS, PROVIDERS, type ProviderId } from "@/lib/ai/providers";
 import { api, useRead, useStudio, when } from "./data";
 import { Field, Loaded, NotInstalled, Table } from "./parts";
 
 type Providers = {
+  providers: { id: ProviderId; label: string; keySource: string }[];
   schema: string; settings: AiSettings; serverModel: string; serverEnabled: boolean; keySource: string;
   usage: { requestsToday: number; monthCostUsd: number | null } | null;
   decision: { allowed: boolean; models?: string[]; reason?: string } | null;
@@ -22,20 +24,24 @@ export function ProvidersPage() {
   const { toast } = useStudio();
   const [test, setTest] = useState<ProviderTest | null>(null);
   const [busy, setBusy] = useState(false);
+  const [provider, setProvider] = useState<ProviderId>("gemini");
   return (
     <Loaded read={read}>{(d) => (
       <>
         {d.schema === "not_installed" && <NotInstalled what="การแก้ไขนโยบาย AI " />}
-        <Card title="Google Gemini" action={
-          <button type="button" className={cn(s.btn, s.btnSm)} disabled={busy} onClick={async () => { setBusy(true); const r = await api<ProviderTest>("POST", "provider.test"); setBusy(false); if (r.ok) setTest(r.data); else toast(r.message, false); }}>
+        <Notice tone="warn">ข้อความข่าวจะถูกส่งไปยังผู้ให้บริการที่เลือกในนโยบาย การเพิ่มผู้ให้บริการรายใหม่ต้องได้รับอนุมัติเรื่องข้อมูลก่อน</Notice>
+        <Card title="ผู้ให้บริการ" action={
+          <div className="flex flex-wrap gap-2 justify-end">
+          <select className={cn(s.select, "!w-44")} value={provider} onChange={(e) => { setProvider(e.target.value as ProviderId); setTest(null); }} aria-label="ผู้ให้บริการที่จะทดสอบ">{d.providers.map((p) => <option key={p.id} value={p.id}>{p.label}{p.keySource === "none" ? " (ไม่มี key)" : ""}</option>)}</select>
+          <button type="button" className={cn(s.btn, s.btnSm)} disabled={busy} onClick={async () => { setBusy(true); const r = await api<ProviderTest>("POST", "provider.test", { provider }); setBusy(false); if (r.ok) setTest(r.data); else toast(r.message, false); }}>
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <PlugZap className="w-3.5 h-3.5" />}ทดสอบ key และอ่านรายการโมเดล
-          </button>}>
+          </button></div>}>
           <KV rows={[["เปิดใช้บนเซิร์ฟเวอร์", d.serverEnabled ? "ใช่" : "ปิด (AI_NEWS_ENABLED=false)"], ["แหล่ง API key", d.keySource === "vault" ? "Credential Vault" : d.keySource === "env" ? "ค่าบนเซิร์ฟเวอร์" : "ไม่มี"], ["โมเดลตามค่าเซิร์ฟเวอร์", d.serverModel], ["คำขอวันนี้", d.usage ? d.usage.requestsToday : "ไม่ได้นับ"], ["นโยบายขณะนี้", d.decision ? <StatusPill key="p" status={d.decision.allowed ? "healthy" : "degraded"} label={d.decision.allowed ? `อนุญาต: ${d.decision.models?.join(" → ")}` : BLOCK_TH[d.decision.reason ?? ""] ?? "ไม่อนุญาต"} /> : "ใช้ค่าบนเซิร์ฟเวอร์"]]} />
           {test && (
             <div className="mt-4">
               <StatusPill status={test.ok ? "healthy" : "offline"} label={test.ok ? `ยืนยันตัวตนผ่าน · ${test.latencyMs} ms` : `ไม่ผ่าน (HTTP ${test.status || "เครือข่าย"})`} />
               {test.ok && <div className="mt-3 max-h-72 overflow-y-auto"><Table head={["โมเดล", "ชื่อ", "input สูงสุด", "output สูงสุด"]} empty="ผู้ให้บริการไม่ส่งรายการ" rows={test.models.map((m) => [<code key="n" className={s.mono}>{m.name}</code>, m.label, m.inputLimit ?? "—", m.outputLimit ?? "—"])} /></div>}
-              {test.ok && [d.settings.primaryModel ?? d.serverModel, d.settings.fallbackModel].filter((m): m is string => !!m && !test.models.some((x) => x.name === m)).map((m) => (
+              {test.ok && [provider === d.settings.provider ? d.settings.primaryModel ?? d.serverModel : null, provider === (d.settings.fallbackProvider ?? d.settings.provider) ? d.settings.fallbackModel : null].filter((m): m is string => !!m && !test.models.some((x) => x.name === m)).map((m) => (
                 <div key={m} className="mt-2"><Notice tone="warn" title={`ไม่พบโมเดล ${m} ในรายการของผู้ให้บริการ`}>การเรียกด้วยโมเดลนี้อาจล้มเหลวและ LINE จะใช้แบบร่างจากข้อความที่กรอก ให้เลือกโมเดลจากรายการด้านบน</Notice></div>
               ))}
               <p className={cn("text-xs mt-2", s.muted)}>รายการโมเดลมาจากผู้ให้บริการ ไม่ได้บอกว่าฟรีหรือไม่</p>
@@ -53,6 +59,7 @@ const num = (v: string) => (v.trim() === "" ? null : Number(v));
 function PolicyForm({ initial, serverModel, disabled }: { initial: AiSettings; serverModel: string; disabled: boolean }) {
   const { confirm } = useStudio();
   const [f, setF] = useState({
+    provider: initial.provider, fallbackProvider: initial.fallbackProvider ?? "",
     enabled: initial.enabled, freeOnly: initial.freeOnly, primaryModel: initial.primaryModel ?? "", fallbackModel: initial.fallbackModel ?? "",
     free: initial.freeEligibleModels.join(", "), maxOutputTokens: String(initial.maxOutputTokens ?? ""), timeoutSeconds: String(initial.timeoutSeconds),
     dailyRequestLimit: String(initial.dailyRequestLimit ?? ""), perUserDailyLimit: String(initial.perUserDailyLimit ?? ""), monthlyBudgetUsd: String(initial.monthlyBudgetUsd ?? ""),
@@ -67,7 +74,7 @@ function PolicyForm({ initial, serverModel, disabled }: { initial: AiSettings; s
     const prices = Object.fromEntries(f.prices.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => { const [m, i, o] = l.split(/\s+/); return [m, { inputPerMTok: Number(i), outputPerMTok: Number(o) }]; }));
     confirm({
       op: "settings.save", fresh: true, title: "บันทึกนโยบาย AI", description: f.freeOnly ? "Free Only เปิดอยู่: จะเรียกได้เฉพาะโมเดลที่คุณยืนยันว่าฟรีเท่านั้น" : "มีผลกับการเรียก AI ครั้งถัดไป",
-      args: { key: "ai", value: { enabled: f.enabled, freeOnly: f.freeOnly, primaryModel: f.primaryModel.trim() || null, fallbackModel: f.fallbackModel.trim() || null, freeEligibleModels: f.free.split(",").map((x) => x.trim()).filter(Boolean), maxOutputTokens: num(f.maxOutputTokens), timeoutSeconds: num(f.timeoutSeconds) ?? 60, dailyRequestLimit: num(f.dailyRequestLimit), perUserDailyLimit: num(f.perUserDailyLimit), monthlyBudgetUsd: num(f.monthlyBudgetUsd), prices } },
+      args: { key: "ai", value: { provider: f.provider, fallbackProvider: f.fallbackProvider || null, enabled: f.enabled, freeOnly: f.freeOnly, primaryModel: f.primaryModel.trim() || null, fallbackModel: f.fallbackModel.trim() || null, freeEligibleModels: f.free.split(",").map((x) => x.trim()).filter(Boolean), maxOutputTokens: num(f.maxOutputTokens), timeoutSeconds: num(f.timeoutSeconds) ?? 60, dailyRequestLimit: num(f.dailyRequestLimit), perUserDailyLimit: num(f.perUserDailyLimit), monthlyBudgetUsd: num(f.monthlyBudgetUsd), prices } },
     });
   };
   return (
@@ -78,9 +85,11 @@ function PolicyForm({ initial, serverModel, disabled }: { initial: AiSettings; s
           <label className="flex items-center gap-2"><input type="checkbox" checked={f.freeOnly} disabled={disabled} onChange={(e) => setF((c) => ({ ...c, freeOnly: e.target.checked }))} />Free Only (ห้ามใช้โมเดลที่ไม่ยืนยันว่าฟรี)</label>
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="ผู้ให้บริการหลัก"><select className={s.select} value={f.provider} disabled={disabled} onChange={(e) => setF((c) => ({ ...c, provider: e.target.value as ProviderId }))}>{PROVIDER_IDS.map((id) => <option key={id} value={id}>{PROVIDERS[id].label}</option>)}</select></Field>
+          <Field label="ผู้ให้บริการสำรอง"><select className={s.select} value={f.fallbackProvider} disabled={disabled} onChange={(e) => setF((c) => ({ ...c, fallbackProvider: e.target.value as ProviderId | "" }))}><option value="">เหมือนผู้ให้บริการหลัก</option>{PROVIDER_IDS.map((id) => <option key={id} value={id}>{PROVIDERS[id].label}</option>)}</select></Field>
           {text("primaryModel", "โมเดลหลัก", `เว้นว่าง = ${serverModel}`)}
           {text("fallbackModel", "โมเดลสำรอง", "ใช้เมื่อโมเดลหลักตอบ 404/429/5xx หรือเครือข่ายล้ม")}
-          {text("free", "โมเดลที่คุณยืนยันว่าฟรี (คั่นด้วย ,)", "ตรวจเงื่อนไขของผู้ให้บริการเอง ระบบไม่เดาให้")}
+          {text("free", "โมเดลที่คุณยืนยันว่าฟรี (คั่นด้วย ,)", "Gemini ใส่ชื่อโมเดล รายอื่นใส่ ผู้ให้บริการ:โมเดล เช่น openrouter:vendor/model")}
           {text("maxOutputTokens", "ขนาดผลลัพธ์สูงสุด (tokens)", "เว้นว่าง = ค่าเดิมของงาน")}
           {text("timeoutSeconds", "timeout (วินาที)")}
           {text("dailyRequestLimit", "คำขอรวมต่อวัน", "เว้นว่าง = ไม่จำกัด")}
@@ -98,7 +107,7 @@ function PolicyForm({ initial, serverModel, disabled }: { initial: AiSettings; s
 
 type Credentials = {
   available: boolean; vaultConfigured: boolean; environment: { name: string; present: boolean }[];
-  items: { id: string; label: string; last4: string; status: string; created_at: string; last_validated_at: string | null; last_validation_status: string | null; last_used_at: string | null }[];
+  items: { id: string; provider: ProviderId; label: string; last4: string; status: string; created_at: string; last_validated_at: string | null; last_validation_status: string | null; last_used_at: string | null }[];
 };
 
 export function CredentialsPage() {
@@ -106,15 +115,16 @@ export function CredentialsPage() {
   const { confirm, toast } = useStudio();
   const [label, setLabel] = useState("");
   const [secret, setSecret] = useState("");
+  const [provider, setProvider] = useState<ProviderId>("gemini");
   return (
     <Loaded read={read}>{(d) => (
       <>
         {!d.available && <NotInstalled what="Credential Vault " />}
         {d.available && !d.vaultConfigured && <Notice tone="warn" title="Vault ยังไม่พร้อม">ต้องตั้ง INTEGRATION_VAULT_KEY (กุญแจ 32 ไบต์ แบบ base64) ในค่าลับของเซิร์ฟเวอร์ กุญแจนี้ต้องเก็บแยกจากฐานข้อมูลและ backup</Notice>}
-        <Card title="Gemini API key ใน Vault">
-          <Table head={["ชื่อ", "key", "สถานะ", "ตรวจล่าสุด", "ใช้ล่าสุด", ""]} empty="ยังไม่มี key ใน Vault (ใช้ค่าบนเซิร์ฟเวอร์)"
+        <Card title="API key ใน Vault">
+          <Table head={["ผู้ให้บริการ", "ชื่อ", "key", "สถานะ", "ตรวจล่าสุด", "ใช้ล่าสุด", ""]} empty="ยังไม่มี key ใน Vault (ใช้ค่าบนเซิร์ฟเวอร์)"
             rows={d.items.map((c) => [
-              c.label, <code key="k" className={s.mono}>••••{c.last4}</code>,
+              PROVIDERS[c.provider]?.label ?? c.provider, c.label, <code key="k" className={s.mono}>••••{c.last4}</code>,
               <StatusPill key="s" status={c.status === "active" ? "healthy" : c.status === "disabled" ? "offline" : "unknown"} label={c.status === "active" ? "ใช้งานอยู่" : c.status === "disabled" ? "ปิด" : "สำรอง"} />,
               c.last_validated_at ? `${c.last_validation_status} · ${when(c.last_validated_at)}` : "ยังไม่ตรวจ", when(c.last_used_at),
               <div key="a" className="flex gap-1 justify-end">
@@ -124,10 +134,11 @@ export function CredentialsPage() {
                 {c.status !== "active" && <button type="button" className={cn(s.btn, s.btnSm, s.btnDanger)} onClick={() => confirm({ op: "credential.delete", args: { id: c.id }, fresh: true, danger: true, title: "ลบสำเนา key", description: "ลบเฉพาะสำเนาในระบบ หากต้องการยกเลิก key จริง ให้เพิกถอนใน Google AI Studio ด้วย" })}>ลบ</button>}
               </div>,
             ])} />
-          <form className="grid gap-3 sm:grid-cols-[1fr_2fr_auto] items-end mt-4" autoComplete="off" onSubmit={(e) => {
+          <form className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr_auto] items-end mt-4" autoComplete="off" onSubmit={(e) => {
             e.preventDefault();
-            confirm({ op: "credential.add", args: { label, secret }, fresh: true, title: "เพิ่ม key เข้า Vault", description: "key จะถูกเข้ารหัสก่อนบันทึก และจะไม่แสดงค่าเต็มอีก", onDone: () => { setLabel(""); setSecret(""); } });
+            confirm({ op: "credential.add", args: { label, secret, provider }, fresh: true, title: "เพิ่ม key เข้า Vault", description: "key จะถูกเข้ารหัสก่อนบันทึก และจะไม่แสดงค่าเต็มอีก", onDone: () => { setLabel(""); setSecret(""); } });
           }}>
+            <Field label="ผู้ให้บริการ"><select className={s.select} value={provider} onChange={(e) => setProvider(e.target.value as ProviderId)}>{PROVIDER_IDS.map((id) => <option key={id} value={id}>{PROVIDERS[id].label}</option>)}</select></Field>
             <Field label="ชื่อเรียก"><input className={s.input} value={label} maxLength={80} onChange={(e) => setLabel(e.target.value)} required /></Field>
             <Field label="API key ใหม่"><input className={s.input} type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)} required /></Field>
             <button type="submit" className={cn(s.btn, s.btnPrimary)} disabled={!d.available || !d.vaultConfigured}>เพิ่ม</button>

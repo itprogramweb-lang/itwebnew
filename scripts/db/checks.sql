@@ -11,7 +11,7 @@ begin
   select string_agg(tablename || '.' || policyname, ', ') into bad
     from pg_policies
    where schemaname = 'public'
-     and tablename in ('integration_settings', 'ai_prompt_versions', 'integration_credentials', 'integration_audit_log', 'ai_request_logs');
+     and tablename in ('integration_settings', 'ai_prompt_versions', 'integration_credentials', 'integration_audit_log', 'ai_request_logs', 'integration_jobs');
   if bad is not null then raise exception 'integration tables must have no policies: %', bad; end if;
 
   if has_function_privilege('anon', 'public.activate_ai_prompt_version(uuid)', 'execute')

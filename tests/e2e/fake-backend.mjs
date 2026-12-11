@@ -31,7 +31,7 @@ function tables(installed) {
     line_news_drafts: [{ id: "10000000-0000-4000-8000-000000000001", user_id: USERS.staff.id, status: "previewed", parsed_title: "ข่าวสมมติค้างเผยแพร่", confirmed_at: new Date(Date.now() - 3600_000).toISOString(), published_news_id: null, created_at: now, expires_at: now, ai_output_json: { source: "fallback", fallbackReason: "missing_api_key" } }],
     user_line_connections: [{ user_id: USERS.staff.id, line_display_name: "LINE สมมติ", linked_at: now, revoked_at: null }],
   };
-  return installed ? { ...base, integration_settings: [], ai_prompt_versions: [], integration_credentials: [], integration_audit_log: [], ai_request_logs: [] } : base;
+  return installed ? { ...base, integration_settings: [], ai_prompt_versions: [], integration_credentials: [], integration_audit_log: [], ai_request_logs: [], integration_jobs: [] } : base;
 }
 
 function matches(row, params) {
