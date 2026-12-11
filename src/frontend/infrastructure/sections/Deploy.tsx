@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import DeployMonitor, { type MonitorData } from "./DeployMonitor";
 import { CheckCircle2, CircleDashed, GitBranch, GitCommitHorizontal, History, Loader2, PlayCircle, RotateCcw, ShieldCheck, Undo2, XCircle, Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
@@ -7,18 +8,17 @@ import { fmtDateTime, shortSha } from "../client";
 import { useInfra, useInfraCtx } from "../context";
 import { Card, Copyable, Drawer, Empty, ErrorBox, KV, LoadingCards, Notice, PageHeader, StatusPill, Updated } from "../ui";
 
-type Stage = { key: string; label: string; state: string; detail: string };
 type Release = { path: string; name: string; buildId: string | null; commit: string | null; active: boolean; createdAt: string };
 type Journal = { at: string; event: string; result?: string; actor?: string } & Record<string, unknown>;
 type StageEv = { file: string; commit: string; runId: number; event: string; at: string; stageSeconds: number; buildSeconds: number; routes: Record<string, number> | null; browser: Record<string, unknown> | null; backendAcceptance: Record<string, unknown> | null; productionBuild: { release_id: string; build_id: string; activated: boolean } };
-type Deploy = {
+type Deploy = MonitorData & {
   repository: string; branch: string; resultTh: string; enabled: boolean;
   status: { candidate_head?: string; checkedAt?: string; deployed_commit?: string | null; deployed_release?: string | null; result?: string };
   timer: { last: string | null; next: string | null; lastResult: string } | null;
   activeWorkingDirectory: string; releases: Release[]; journal: Journal[];
   history: { state: string; commit: string; releaseId: string; buildId: string; previous: string | null; failure: string | null; rollback: unknown; actor: string | null }[];
   reports: { file: string; state: string; commit: string; releaseId: string; runId: number; seconds: number; at: string; attestation: Record<string, unknown> }[];
-  stageEvidence: StageEv[]; gates: Record<string, boolean> | null; stages: Stage[];
+  stageEvidence: StageEv[]; gates: Record<string, boolean> | null;
   github: { checkedAt?: string; candidateHead?: string; latestRun?: Record<string, unknown> };
   rollback: { active: string | null; targets: { path: string; build_id?: string | null; commit_sha?: string | null; kind?: string; at?: string | null }[]; error?: string };
 };
@@ -29,17 +29,13 @@ const GATE_TH: Record<string, string> = {
   artifact_verified: "ตรวจ artifact ผ่าน", artifact_attested: "มี Sigstore attestation", owner_enable_flag: "เจ้าของเปิด auto-deploy",
 };
 
-function StageIcon({ state }: { state: string }) {
-  if (state === "success") return <CheckCircle2 className="w-5 h-5" style={{ color: "var(--ic-ok)" }} />;
-  if (state === "failed") return <XCircle className="w-5 h-5" style={{ color: "var(--ic-bad)" }} />;
-  if (state === "blocked") return <Ban className="w-5 h-5" style={{ color: "var(--ic-block)" }} />;
-  if (state === "running") return <Loader2 className="w-5 h-5 animate-spin" style={{ color: "var(--ic-accent)" }} />;
-  return <CircleDashed className={cn("w-5 h-5", s.muted)} />;
-}
-
 export default function Deploy() {
   const ctx = useInfraCtx();
-  const d = useInfra<Deploy>("deployment");
+  // Faster while a deployment runs or waits for approval, slower when idle (the read is cached server-side and never calls GitHub).
+  const [busy, setBusy] = useState(false);
+  const d = useInfra<Deploy>("deployment", undefined, { interval: busy ? 5 : 30 });
+  const nowBusy = !!d.data && (d.data.running || String(d.data.status.result ?? "").startsWith("waiting_for_release_authorization"));
+  if (d.data && nowBusy !== busy) setBusy(nowBusy);
   const [ev, setEv] = useState<StageEv | null>(null);
   if (d.error && !d.data) return <ErrorBox message={d.error} onRetry={d.refresh} />;
   if (!d.data) return <LoadingCards n={4} />;
@@ -59,29 +55,9 @@ export default function Deploy() {
           })}><PlayCircle className="w-4 h-4" />ตรวจ release ตอนนี้</button>
         </>} />
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="สถานะปัจจุบัน" icon={<GitBranch className="w-4 h-4" />} accent className="lg:col-span-2">
-          <div className="flex flex-wrap items-center gap-2 mb-4">
-            <StatusPill status={waiting ? "awaiting_authorization" : String(x.status.result).startsWith("rejected") ? "offline" : "healthy"} label={x.resultTh} live={!waiting} />
-            <StatusPill status={x.enabled ? "healthy" : "blocked"} label={x.enabled ? "auto-deploy เปิดอยู่" : "auto-deploy ปิด (kill switch)"} />
-          </div>
-          <KV rows={[
-            ["Repository", <Copyable key="r" value={x.repository} mono={false} />],
-            ["Branch", <span key="b" className={s.mono}>{x.branch}</span>],
-            ["Commit ล่าสุดของ candidate", <Copyable key="c" value={x.status.candidate_head} display={shortSha(x.status.candidate_head)} />],
-            ["Commit ที่ deploy ล่าสุด", x.status.deployed_commit ? <Copyable key="d" value={x.status.deployed_commit} display={shortSha(x.status.deployed_commit)} /> : "ยังไม่มีการ deploy อัตโนมัติ (release ปัจจุบันติดตั้งก่อนเปิดระบบ)"],
-            ["Release ที่ใช้งานอยู่", active ? <span key="a"><span className={s.mono}>{active.name.slice(0, 40)}</span> · build <span className={s.mono}>{active.buildId}</span></span> : x.activeWorkingDirectory],
-            ["ตรวจล่าสุด", <Updated key="t" at={x.status.checkedAt} label="" />],
-            ["Controller", x.timer ? `ทุก 5 นาที · ล่าสุด ${fmtDateTime(x.timer.last)} (${x.timer.lastResult})` : "—"],
-          ]} />
-          {waiting && (
-            <div className="mt-4">
-              <Notice tone="block" title="รอการอนุมัติจากเจ้าของ">
-                release ของ commit {shortSha(x.status.candidate_head)} ผ่าน CI แล้ว แต่ต้องให้เจ้าของกด “Review deployments → Approve” ใน GitHub Actions (environment candidate-release) — ระบบไม่อนุมัติแทนเจ้าของ
-              </Notice>
-            </div>
-          )}
-        </Card>
+      <DeployMonitor x={x} at={d.at} refresh={d.refresh} />
+
+      <div className="grid gap-4">
         <Card title="ด่านความปลอดภัย (activation gates)" icon={<ShieldCheck className="w-4 h-4" />}>
           {x.gates ? (
             <ul className="space-y-2">
@@ -96,21 +72,6 @@ export default function Deploy() {
           <p className={cn("text-[11px] mt-3", s.muted)}>ข้อมูลจาก GitHub App (อ่านอย่างเดียว) · ตรวจ <Updated at={x.github.checkedAt} label="" /></p>
         </Card>
       </div>
-
-      <Card title="ขั้นตอนการเผยแพร่ล่าสุด">
-        <ol className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          {x.stages.map((st, i) => (
-            <li key={st.key} className={cn("rounded-xl p-3 flex items-start gap-2.5", s.surface2)}>
-              <StageIcon state={st.state} />
-              <div className="min-w-0">
-                <div className={cn("text-[11px]", s.muted)}>ขั้นที่ {i + 1}</div>
-                <div className="text-sm font-semibold">{st.label}</div>
-                {st.detail && <div className={cn("text-xs truncate", s.muted)} title={st.detail}>{st.detail}</div>}
-              </div>
-            </li>
-          ))}
-        </ol>
-      </Card>
 
       <div className="grid gap-4 xl:grid-cols-2">
         <Card title={`Release บนเครื่อง (${x.releases.length})`} icon={<GitCommitHorizontal className="w-4 h-4" />}>

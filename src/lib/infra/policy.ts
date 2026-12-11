@@ -2,7 +2,7 @@
 // No framework imports: unit-tested directly with `node --test`.
 
 export const READ_OPS = [
-  "overview", "history", "servers", "logs", "timers", "deployment", "database", "backups", "ha",
+  "overview", "history", "servers", "logs", "timers", "deployment", "deploy.logs", "database", "backups", "ha",
   "security", "incidents", "activity", "docs", "settings", "jobs", "domains", "domain.check", "domain.preview", "performance", "guard", "maintenance",
 ] as const;
 
