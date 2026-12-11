@@ -129,7 +129,7 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
             </button>
           </div>
         </header>
-        <main className={w.content}>{children}</main>
+        <main className={w.content} tabIndex={0} aria-label="เนื้อหาหลัก">{children}</main>
       </div>
       {palette && <Palette items={paletteItems} onClose={() => setPalette(false)} />}
     </div>

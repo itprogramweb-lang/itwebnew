@@ -3,6 +3,7 @@ import "server-only";
 import { NextResponse, type NextRequest } from "next/server";
 import { getAuthenticatedProfile } from "@/lib/serverAuth";
 import { decodeJwtClaims, hasAal2, isAllowedOrigin, isFreshTotp } from "@/lib/infra/policy";
+import { trustedOrigins } from "@/lib/siteConfig";
 
 const NO_STORE = { "Cache-Control": "private, no-store", Vary: "Authorization" };
 const RATE = new Map<string, number[]>();
@@ -18,19 +19,6 @@ export function rateLimited(key: string, limit: number) {
   RATE.set(key, hits);
   if (RATE.size > 5000) RATE.clear();
   return hits.length > limit;
-}
-
-function trustedOrigins() {
-  return ["NEXT_PUBLIC_SITE_URL", "SITE_URL", "APP_URL"]
-    .map((k) => process.env[k])
-    .filter((v): v is string => !!v)
-    .flatMap((v) => {
-      try {
-        return [new URL(v).origin];
-      } catch {
-        return [];
-      }
-    });
 }
 
 export type AdminActor = { id: string; email: string; role: "super_admin"; aal: "aal2" };

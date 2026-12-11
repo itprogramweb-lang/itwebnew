@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
 import { fmtDateTime } from "../client";
 import { useInfra } from "../context";
+import GuardPanel from "./GuardPanel";
 import { Card, Empty, ErrorBox, KV, LoadingCards, Notice, PageHeader, StatusPill, Updated } from "../ui";
 
 type Sec = {
@@ -48,6 +49,7 @@ export default function Security() {
         <div className={s.card}><div className={cn("text-xs", s.muted)}>อัปเดตระบบที่รอติดตั้ง</div><div className={cn(s.metricSmall, "mt-1")}>{x.updates ? `${x.updates.pending} (${x.updates.security} security)` : "—"}</div><div className={cn("text-[11px] mt-1", s.muted)}>unattended-upgrades {x.unattendedUpgrades ? "เปิด" : "ปิด"}</div></div>
         <div className={s.card}><div className={cn("text-xs", s.muted)}>ใบรับรอง HTTPS</div><div className={cn(s.metricSmall, "mt-1")}>{x.certificate ? `${Math.floor(x.certificate.remainingHours / 24)} วัน` : "—"}</div><div className="mt-1"><StatusPill status={x.certificate?.chainTrusted ? "healthy" : "degraded"} label={x.certificate?.chainTrusted ? "ถูกต้อง" : "ตรวจสอบ"} /></div></div>
       </div>
+      <GuardPanel />
       <div className="grid gap-4 xl:grid-cols-3">
         <Card title="MFA ตามบทบาท" icon={<Fingerprint className="w-4 h-4" />} accent>
           {!x.mfa ? <Empty title="อ่านข้อมูลไม่ได้" /> : (

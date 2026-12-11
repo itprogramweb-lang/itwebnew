@@ -161,7 +161,7 @@ export function Meter({ value, warn = 75, bad = 90 }: { value?: number | null; w
   const v = Math.max(0, Math.min(100, value ?? 0));
   const color = value === null || value === undefined ? "var(--ic-stale)" : v >= bad ? "var(--ic-bad)" : v >= warn ? "var(--ic-warn)" : "var(--ic-ok)";
   return (
-    <div className={cn("h-1.5 w-full rounded-full overflow-hidden", s.surface3)} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
+    <div className={cn("h-1.5 w-full rounded-full overflow-hidden", s.surface3)} role="meter" aria-label="เปอร์เซ็นต์การใช้งาน" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
       <div className="h-full rounded-full transition-all duration-700" style={{ width: `${v}%`, background: color }} />
     </div>
   );

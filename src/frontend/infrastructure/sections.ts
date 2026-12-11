@@ -1,5 +1,5 @@
 import {
-  Activity, BookOpen, Bell, CalendarClock, Code2, Stethoscope, Database, GitBranch, Globe, HardDriveDownload, LayoutDashboard,
+  Activity, BookOpen, Bell, CalendarClock, Code2, Stethoscope, Gauge, Wrench, Database, GitBranch, Globe, HardDriveDownload, LayoutDashboard,
   Send, Server, Settings2, ShieldCheck, Network,
 } from "lucide-react";
 import type { SectionId } from "./context";
@@ -16,6 +16,8 @@ export const SECTIONS: { id: SectionId; label: string; slug: string; icon: typeo
   { id: "incidents", label: "การแจ้งเตือนและเหตุการณ์", slug: "incidents", icon: Bell, desc: "เหตุการณ์ที่เปิดอยู่และประวัติ", keywords: "incident alert notification" },
   { id: "notifications", label: "การแจ้งเตือน Telegram", slug: "notifications", icon: Send, desc: "เชื่อมบัญชี ตั้งค่าที่ต้องการรับ และประวัติการส่ง", keywords: "telegram notification bot quiet digest" },
   { id: "diagnostics", label: "ศูนย์วินิจฉัยและความพร้อม", slug: "diagnostics", icon: Stethoscope, desc: "ตรวจอาการจากข้อมูลจริง พร้อมคำแนะนำที่ปลอดภัย", keywords: "diagnose troubleshoot maintenance readiness" },
+  { id: "performance", label: "ประสิทธิภาพและความจุ", slug: "performance", icon: Gauge, desc: "กราฟย้อนหลัง โปรเซส และแนวโน้มพื้นที่", keywords: "performance cpu ram disk io network capacity" },
+  { id: "maintenance", label: "ศูนย์บำรุงรักษา", slug: "maintenance", icon: Wrench, desc: "ความพร้อมหลังรีบูต รายการตรวจ และช่วงบำรุงรักษา", keywords: "maintenance window reboot readiness checklist" },
   { id: "developer", label: "ศูนย์นักพัฒนา", slug: "developer", icon: Code2, desc: "ขั้นตอนพัฒนา เผยแพร่ และลิงก์เครื่องมือ", keywords: "developer github pr ci migration" },
   { id: "automation", label: "งานอัตโนมัติ", slug: "automation", icon: CalendarClock, desc: "ตารางงาน systemd ที่ได้รับอนุญาต", keywords: "timer schedule cron automation" },
   { id: "activity", label: "บันทึกการทำงาน", slug: "activity", icon: Activity, desc: "เหตุการณ์จากทุกระบบ ค้นหาและกรองได้", keywords: "log activity audit history" },
@@ -25,9 +27,9 @@ export const SECTIONS: { id: SectionId; label: string; slug: string; icon: typeo
 
 export const NAV_GROUPS: { title: string; ids: SectionId[] }[] = [
   { title: "ภาพรวม", ids: ["overview", "diagnostics", "incidents", "notifications"] },
-  { title: "ระบบ", ids: ["servers", "database", "backup", "ha"] },
+  { title: "ระบบ", ids: ["servers", "performance", "database", "backup", "ha"] },
   { title: "เผยแพร่และเครือข่าย", ids: ["deploy", "domains", "developer"] },
-  { title: "ความปลอดภัยและการดูแล", ids: ["security", "automation", "activity"] },
+  { title: "ความปลอดภัยและการดูแล", ids: ["security", "maintenance", "automation", "activity"] },
   { title: "อื่น ๆ", ids: ["docs", "settings"] },
 ];
 

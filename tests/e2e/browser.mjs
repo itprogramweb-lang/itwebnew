@@ -1,7 +1,7 @@
 // Browser acceptance for the two workspaces against the synthetic backend (Firefox + geckodriver).
 // node tests/e2e/browser.mjs <screenshot-dir>   (after the same build as admin-api.mjs)
 import { spawn } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import net from "node:net";
 import { join } from "node:path";
@@ -18,12 +18,28 @@ const checks = {};
 const backend = await startFakeBackend({ port: 18999 });
 // Synthetic infrastructure broker: only the overview read, with one failing component.
 let overviewEnabled = false; // only for the diagnostics pages; elsewhere the broker is "unavailable"
+// Synthetic broker answers, keyed by operation, in the shapes the real broker returns.
+const nowS = Math.floor(Date.now() / 1000);
+const component = (key, status = "healthy", detail = "") => ({ key, label: key, status, detail, ageSeconds: 5 });
+const overview = { components: ["website", "certificate", "postgres", "supabase", "replication", "secondary", "storage_sync", "offhost_backup", "deployment"].map((k) => component(k)).concat(component("backup", "stale", "สังเคราะห์")), latest: { app_ms: 120, cpu: 12, mem: 30, disk: 40 }, topology: { nodes: [], edges: [] } };
+const points = Array.from({ length: 60 }, (_, i) => ({ t: nowS - (59 - i) * 60, cpu: 10 + (i % 7), mem: 40, swap: 0, disk: 31, inode: 8, dr: 2000 * i, dw: 9000, rx: 50000, tx: 20000, neterr: 0, app_ms: 100 + i, app_ok: true }));
+const check = { domain: "www.dept.synthetic.test", records: { A: ["192.0.2.10"], AAAA: [], CNAME: [], CAA: [] }, servedByVercel: false, warning: null, expected: [{ type: "A", value: "192.0.2.10" }], checks: { aMatchesEndpoint: true, noUnexpectedAAAA: true, caaAllowsLetsEncrypt: true }, status: "healthy", message: "DNS ถูกต้อง", checkedAt: new Date().toISOString(), tls: { ok: false, error: "synthetic" }, instructions: { ready: true, text: "คำขอ DNS สังเคราะห์" }, compatibility: [{ item: "LINE Login callback", current: "ภายนอก", ready: null, action: "เพิ่ม callback" }] };
+const FIXTURES = {
+  overview,
+  history: { points, intervalSeconds: 60, collectingSince: new Date(Date.now() - 3600_000).toISOString() },
+  performance: { processes: { byCpu: [{ name: "node", cpu: 12.5, rss: 3e8, count: 2 }], byMemory: [{ name: "postgres", cpu: 1, rss: 5e8, count: 9 }] }, containers: [{ name: "synthetic-db-1", cpu: "0.5%", memory: "200MiB / 30GiB" }], capacity: { disk: null, inode: null }, note: "ข้อมูลสังเคราะห์" },
+  maintenance: { checklist: [{ key: "a", title: "สำรองข้อมูลได้หลังรีบูต", state: "attention", detail: "ยังไม่ติดตั้ง" }, { key: "b", title: "Configuration drift", state: "unknown", detail: "ยังไม่ได้ติดตั้ง" }], window: null, active: false, history: [] },
+  guard: { installed: true, stale: false, generatedAt: nowS, watched: { files: 12, ports: 4, unreadable: [] }, ssh: { failed: 25, accepted: [{ user: "synthetic", from: "192.0.x.x", method: "publickey" }] }, firewall: { blocked: 3 }, healing: { enabled: false, last: null }, findings: [{ id: "ssh:bruteforce:x", category: "ssh", severity: "high", title: "พบการเดารหัส SSH", detail: "สังเคราะห์", firstSeen: nowS }] },
+  security: { fail2ban: { available: true, currentlyBanned: 0, totalFailed: 0, totalBanned: 0 }, listeners: { publicPorts: [443], loopbackCount: 3 }, mfa: [{ role: "super_admin", users: 1, totpVerified: 1 }], authEvents7d: [], authRecent: [], failedLogins24h: 0, updates: { pending: 1, security: 0 }, unattendedUpgrades: true, controls: null, certificate: { state: "available", remainingHours: 100, chainTrusted: true }, policy: {}, credentials: [], githubGates: null, brokerAudit: [] },
+  domains: { current: [{ domain: "synthetic.invalid", role: "ใช้งานอยู่" }], certificate: { state: "available", issuer: "Synthetic CA", notBefore: new Date().toISOString(), expiresAt: new Date(Date.now() + 5e8).toISOString(), remainingHours: 130, ipSan: false, chainTrusted: true, listener: true, renewal: [], profile: "synthetic" }, managed: [], approvedSuffixes: ["synthetic.test"], approvedEndpoints: [{ ipv4: "192.0.2.10" }], certificateStaging: true, activationAvailable: true, blockedReason: null },
+  "domain.check": check,
+  "domain.preview": { domain: check.domain, nginx: "server { server_name www.dept.synthetic.test; }" },
+};
 const socketPath = join(tmpdir(), `itweb-e2e-broker-${process.pid}.sock`);
 const broker = net.createServer((conn) => conn.once("data", (line) => {
   const { op } = JSON.parse(line);
-  const component = (key, status, detail = "") => ({ key, label: key, status, detail, ageSeconds: 5 });
-  conn.end(JSON.stringify(op === "overview" && overviewEnabled
-    ? { ok: true, data: { components: ["website", "certificate", "postgres", "supabase", "replication", "secondary", "storage_sync", "offhost_backup", "deployment"].map((k) => component(k, "healthy")).concat(component("backup", "stale", "สังเคราะห์")), latest: { app_ms: 120, cpu: 12, mem: 30, disk: 40 }, } }
+  conn.end(JSON.stringify(overviewEnabled && Object.hasOwn(FIXTURES, op)
+    ? { ok: true, data: FIXTURES[op] }
     : { ok: false, error: "broker_unavailable", message: "ไม่มีในตัวจำลอง", status: 503 }));
 })).listen(socketPath);
 const app = spawn("./node_modules/.bin/next", ["start", "-H", "127.0.0.1", "-p", "18998"], {
@@ -82,11 +98,35 @@ try {
     checks[`${name}_overflow_px`] = await overflow();
     await shot(`desktop-${name}`);
   }
-  for (const [name, path, marker] of [["diagnostics", "/dashboard/infrastructure/diagnostics", "พบสัญญาณผิดปกติ"], ["developer", "/dashboard/infrastructure/developer", "ขั้นตอนทำงานประจำ"]]) {
-    overviewEnabled = true;
+  const axeSource = readFileSync("node_modules/axe-core/axe.min.js", "utf8");
+  const audit = async (name) => {
+    await js(axeSource);
+    const found = await wd("POST", S + "/execute/async", { script: "const done = arguments[0]; axe.run(document, { runOnly: ['wcag2a','wcag2aa'] }).then(r => done(r.violations.filter(v => ['serious','critical'].includes(v.impact)).flatMap(v => v.nodes.map(n => v.id + ' ' + (n.any[0]?.data?.contrastRatio ? n.any[0].data.fgColor + ' on ' + n.any[0].data.bgColor + ' = ' + n.any[0].data.contrastRatio : n.target.join(' '))))))", args: [] });
+    if (found.length) checks[`a11y_${name}`] = [...new Set(found)];
+    checks.a11y_pages_audited = (checks.a11y_pages_audited ?? 0) + 1;
+  };
+  overviewEnabled = true;
+  for (const [name, path, marker] of [["diagnostics", "/dashboard/infrastructure/diagnostics", "พบสัญญาณผิดปกติ"], ["developer", "/dashboard/infrastructure/developer", "ขั้นตอนทำงานประจำ"], ["performance", "/dashboard/infrastructure/performance", "แนวโน้มความจุ"], ["maintenance", "/dashboard/infrastructure/maintenance", "รายการตรวจความพร้อม"], ["security", "/dashboard/infrastructure/security", "พบการเดารหัส SSH"], ["domains", "/dashboard/infrastructure/domains", "ตัวช่วยย้ายโดเมน"]]) {
     await go(path);
     checks[`${name}_loads`] = await waitText(marker);
+    checks[`${name}_overflow_px`] = await overflow();
+    await sleep(800);
+    await audit(name);
     await shot(`desktop-${name}`);
+  }
+  // Wizard: type a domain, run the check, open the preview.
+  await js("const i = document.querySelector('[aria-label=\"ชื่อโดเมน\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'www.dept.synthetic.test'); i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit()");
+  await waitText("DNS ถูกต้อง");
+  await sleep(800);
+  await js("[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'ดูตัวอย่าง').click()");
+  checks.wizard_preview = await waitText("server_name");
+  checks.wizard_steps = await js("return [...document.querySelectorAll('ol li')].length");
+  checks.wizard_activate_blocked_before_approval = await js("return [...document.querySelectorAll('ol li')].find(l => l.innerText.includes('เปิดใช้ผ่านกลไก')).innerText.includes('ติดเงื่อนไข')");
+  await shot("desktop-domain-wizard");
+  for (const [name, path, marker] of [["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["credentials", "/dashboard/integrations/credentials", "Gemini API key"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["overview", "/dashboard/infrastructure", "ภาพรวมระบบ"]]) {
+    await go(path);
+    await waitText(marker);
+    await audit(name);
   }
   overviewEnabled = false;
   await go("/dashboard/integrations");

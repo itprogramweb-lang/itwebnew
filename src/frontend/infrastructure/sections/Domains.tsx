@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
 import { fmtDateTime, infraGet } from "../client";
 import { useInfra, useInfraCtx } from "../context";
+import DomainWizard from "./DomainWizard";
 import { Card, CopyButton, Copyable, Empty, ErrorBox, KV, LoadingCards, Notice, PageHeader, StatusPill, Updated } from "../ui";
 
 type Timer = { timer: string; label: string; last: string | null; next: string | null; lastResult: string; active: boolean };
@@ -143,6 +144,15 @@ export default function Domains() {
           </div>
         )}
       </Card>
+
+      <DomainWizard
+        domain={check?.domain ?? name.trim().toLowerCase()}
+        managed={x.managed.find((m) => m.domain === (check?.domain ?? name.trim().toLowerCase()))}
+        approvedSuffixes={x.approvedSuffixes}
+        approvedEndpoints={x.approvedEndpoints}
+        certificateStaging={x.certificateStaging}
+        check={check}
+      />
 
       <Card title={`โดเมนที่รอเปิดใช้ (${x.managed.length})`} icon={<Globe className="w-4 h-4" />}>
         {x.managed.length === 0 ? <Empty title="ยังไม่มีโดเมนในรายการ">ตรวจ DNS แล้วกด “เพิ่มในรายการ” — การเปิดใช้จริงต้องผ่าน DNS + ปลายทางที่อนุมัติ + ใบรับรอง (ทดสอบด้วย staging CA ก่อน)</Empty> : (

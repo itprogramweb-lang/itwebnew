@@ -28,6 +28,8 @@ import SettingsSection from "./sections/Settings";
 import Notifications from "./sections/Notifications";
 import Diagnostics from "./sections/Diagnostics";
 import Developer from "./sections/Developer";
+import Performance from "./sections/Performance";
+import Maintenance from "./sections/Maintenance";
 
 const PREFS_KEY = "itweb-infra-prefs-v1";
 
@@ -168,6 +170,8 @@ function SectionBody({ section }: { section: SectionId }) {
     case "docs": return <Docs />;
     case "diagnostics": return <Diagnostics />;
     case "developer": return <Developer />;
+    case "performance": return <Performance />;
+    case "maintenance": return <Maintenance />;
     case "notifications": return <Notifications />;
     case "settings": return <SettingsSection />;
   }
