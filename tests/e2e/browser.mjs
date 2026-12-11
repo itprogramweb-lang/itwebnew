@@ -2,7 +2,8 @@
 // node tests/e2e/browser.mjs <screenshot-dir>   (after the same build as admin-api.mjs)
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
+import net from "node:net";
 import { join } from "node:path";
 import { startFakeBackend, token, USERS, userObject } from "./fake-backend.mjs";
 
@@ -15,8 +16,18 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const checks = {};
 
 const backend = await startFakeBackend({ port: 18999 });
+// Synthetic infrastructure broker: only the overview read, with one failing component.
+let overviewEnabled = false; // only for the diagnostics pages; elsewhere the broker is "unavailable"
+const socketPath = join(tmpdir(), `itweb-e2e-broker-${process.pid}.sock`);
+const broker = net.createServer((conn) => conn.once("data", (line) => {
+  const { op } = JSON.parse(line);
+  const component = (key, status, detail = "") => ({ key, label: key, status, detail, ageSeconds: 5 });
+  conn.end(JSON.stringify(op === "overview" && overviewEnabled
+    ? { ok: true, data: { components: ["website", "certificate", "postgres", "supabase", "replication", "secondary", "storage_sync", "offhost_backup", "deployment"].map((k) => component(k, "healthy")).concat(component("backup", "stale", "สังเคราะห์")), latest: { app_ms: 120, cpu: 12, mem: 30, disk: 40 }, } }
+    : { ok: false, error: "broker_unavailable", message: "ไม่มีในตัวจำลอง", status: 503 }));
+})).listen(socketPath);
 const app = spawn("./node_modules/.bin/next", ["start", "-H", "127.0.0.1", "-p", "18998"], {
-  env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", NEXT_PUBLIC_SUPABASE_URL: backend.url, NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-anon", SUPABASE_SERVICE_ROLE_KEY: "synthetic-service", NEXT_PUBLIC_SITE_URL: "https://synthetic.invalid", ITWEB_INFRA_BROKER_SOCKET: "/nonexistent" },
+  env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", NEXT_PUBLIC_SUPABASE_URL: backend.url, NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-anon", SUPABASE_SERVICE_ROLE_KEY: "synthetic-service", NEXT_PUBLIC_SITE_URL: "https://synthetic.invalid", ITWEB_INFRA_BROKER_SOCKET: socketPath },
   stdio: "ignore",
 });
 // Snap Firefox can only use a profile directory under its own common folder.
@@ -71,6 +82,13 @@ try {
     checks[`${name}_overflow_px`] = await overflow();
     await shot(`desktop-${name}`);
   }
+  for (const [name, path, marker] of [["diagnostics", "/dashboard/infrastructure/diagnostics", "พบสัญญาณผิดปกติ"], ["developer", "/dashboard/infrastructure/developer", "ขั้นตอนทำงานประจำ"]]) {
+    overviewEnabled = true;
+    await go(path);
+    checks[`${name}_loads`] = await waitText(marker);
+    await shot(`desktop-${name}`);
+  }
+  overviewEnabled = false;
   await go("/dashboard/integrations");
   await waitText("โมเดลหลัก");
   await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))");
@@ -107,11 +125,15 @@ try {
   await go("/dashboard/integrations");
   checks.non_super_admin_blocked = await waitText("คุณไม่มีสิทธิ์เข้าถึงหน้านี้");
   checks.non_super_admin_page = (await js("return document.body.innerText.slice(0, 120)")).replace(/\n/g, " | ");
+} catch (error) {
+  checks.error = String(error.message);
+  checks.page_at_error = (await wd("POST", `/session/${session}/execute/sync`, { script: "return location.pathname + \" :: \" + document.body.innerText.slice(0, 300)", args: [] }).catch(() => "")).replace(/\n/g, " | ");
 } finally {
   if (session) await wd("DELETE", `/session/${session}`).catch(() => {});
   driver.kill("SIGTERM");
   app.kill("SIGTERM");
   backend.server.close();
+  broker.close();
   await sleep(1500);
   rmSync(home, { recursive: true, force: true });
 }
