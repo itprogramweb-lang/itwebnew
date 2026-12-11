@@ -1,6 +1,6 @@
 import {
   Activity, BookOpen, Bell, CalendarClock, Database, GitBranch, Globe, HardDriveDownload, LayoutDashboard,
-  Server, Settings2, ShieldCheck, Network,
+  Send, Server, Settings2, ShieldCheck, Network,
 } from "lucide-react";
 import type { SectionId } from "./context";
 
@@ -14,6 +14,7 @@ export const SECTIONS: { id: SectionId; label: string; slug: string; icon: typeo
   { id: "ha", label: "ระบบ HA และเครื่องสำรอง", slug: "ha", icon: Network, desc: "standby, VIP, keepalived, ความพร้อม failover", keywords: "ha failover vip keepalived standby secondary" },
   { id: "security", label: "ความปลอดภัยระบบ", slug: "security", icon: ShieldCheck, desc: "MFA, การเข้าถึง, เหตุการณ์ด้านความปลอดภัย", keywords: "security mfa audit firewall fail2ban" },
   { id: "incidents", label: "การแจ้งเตือนและเหตุการณ์", slug: "incidents", icon: Bell, desc: "เหตุการณ์ที่เปิดอยู่และประวัติ", keywords: "incident alert notification" },
+  { id: "notifications", label: "การแจ้งเตือน Telegram", slug: "notifications", icon: Send, desc: "เชื่อมบัญชี ตั้งค่าที่ต้องการรับ และประวัติการส่ง", keywords: "telegram notification bot quiet digest" },
   { id: "automation", label: "งานอัตโนมัติ", slug: "automation", icon: CalendarClock, desc: "ตารางงาน systemd ที่ได้รับอนุญาต", keywords: "timer schedule cron automation" },
   { id: "activity", label: "บันทึกการทำงาน", slug: "activity", icon: Activity, desc: "เหตุการณ์จากทุกระบบ ค้นหาและกรองได้", keywords: "log activity audit history" },
   { id: "docs", label: "คู่มือผู้ดูแล", slug: "docs", icon: BookOpen, desc: "วิธีใช้งานและขั้นตอนปฏิบัติ", keywords: "docs manual guide runbook" },
@@ -21,7 +22,7 @@ export const SECTIONS: { id: SectionId; label: string; slug: string; icon: typeo
 ];
 
 export const NAV_GROUPS: { title: string; ids: SectionId[] }[] = [
-  { title: "ภาพรวม", ids: ["overview", "incidents"] },
+  { title: "ภาพรวม", ids: ["overview", "incidents", "notifications"] },
   { title: "ระบบ", ids: ["servers", "database", "backup", "ha"] },
   { title: "เผยแพร่และเครือข่าย", ids: ["deploy", "domains"] },
   { title: "ความปลอดภัยและการดูแล", ids: ["security", "automation", "activity"] },

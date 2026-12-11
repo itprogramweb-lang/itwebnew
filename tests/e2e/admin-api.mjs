@@ -23,6 +23,7 @@ async function withApp(installed, run) {
       NEXT_PUBLIC_SITE_URL: "https://synthetic.invalid", SITE_URL: "https://synthetic.invalid",
       INTEGRATION_VAULT_KEY: randomBytes(32).toString("base64"), LINE_MESSAGING_CHANNEL_SECRET: SECRET,
       ITWEB_INFRA_BROKER_SOCKET: "/nonexistent/broker.sock",
+      ITWEB_NOTIFY_SOCKET: "/nonexistent/notify.sock",
     },
     stdio: "ignore",
   });
@@ -136,6 +137,18 @@ await withApp(true, async (backend) => {
     const r = await call(path, { who: "super" });
     assert.equal(r.status, 503);
     assert.equal(r.json.error, "broker_unavailable");
+  });
+});
+
+await withApp(true, async () => {
+  await check("notification API: roles, allowlist, and honest 'not installed'", async () => {
+    const path = "/api/admin/notifications/status";
+    assert.equal((await call(path)).status, 401);
+    assert.equal((await call(path, { who: "staff" })).status, 403);
+    assert.equal((await call("/api/admin/notifications/exec", { who: "super" })).status, 404);
+    assert.equal((await call(path, { who: "super" })).json.error, "not_installed");
+    const stale = await call("/api/admin/notifications/recipient.remove", { who: "super", totpAgeSeconds: 3600, body: { args: {}, confirmed: true } });
+    assert.equal(stale.json.error, "mfa_stale");
   });
 });
 

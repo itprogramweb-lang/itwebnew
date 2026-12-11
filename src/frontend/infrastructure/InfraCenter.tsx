@@ -25,6 +25,7 @@ import Automation from "./sections/Automation";
 import ActivitySection from "./sections/Activity";
 import Docs from "./sections/Docs";
 import SettingsSection from "./sections/Settings";
+import Notifications from "./sections/Notifications";
 
 const PREFS_KEY = "itweb-infra-prefs-v1";
 
@@ -163,6 +164,7 @@ function SectionBody({ section }: { section: SectionId }) {
     case "automation": return <Automation />;
     case "activity": return <ActivitySection />;
     case "docs": return <Docs />;
+    case "notifications": return <Notifications />;
     case "settings": return <SettingsSection />;
   }
 }

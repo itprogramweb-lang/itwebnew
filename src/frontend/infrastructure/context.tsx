@@ -4,7 +4,7 @@ import { infraGet, type ApiResult } from "./client";
 
 export type SectionId =
   | "overview" | "servers" | "domains" | "deploy" | "database" | "backup" | "ha"
-  | "security" | "incidents" | "automation" | "activity" | "docs" | "settings";
+  | "security" | "incidents" | "notifications" | "automation" | "activity" | "docs" | "settings";
 
 export type ActionDef = {
   op: string;
