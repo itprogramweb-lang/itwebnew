@@ -1,0 +1,43 @@
+{
+  "note": "Ordered inventory of schema changes. Add new files to the end. Applying to production is manual: back up first, then run in Supabase Studio.",
+  "migrations": [
+    "schema.sql",
+    "round23_auth_roles.sql",
+    "round25_rls_profiles_role.sql",
+    "round27_contact_messages.sql",
+    "round34_branding_settings.sql",
+    "round34_5_logo_crop_editor.sql",
+    "round35_news_rich_editor.sql",
+    "round36_student_work_slug.sql",
+    "round37_apply_program_staff_settings.sql",
+    "round38_design_tokens.sql",
+    "round38_5_news_editor_image_crop_bugfix.sql",
+    "round38_7_navbar_layout_controls.sql",
+    "round38_8_logo_free_nav_dropdown_fix.sql",
+    "round39_page_settings_cms.sql",
+    "round39_1_page_settings_seed_fix.sql",
+    "round40_navigation_items.sql",
+    "round41_navigation_items_english.sql",
+    "round41_user_permission_overrides.sql",
+    "round42_footer_contact_navigation.sql",
+    "round42_line_account_connections.sql",
+    "round43_line_news_drafts.sql",
+    "round43_seed_footer_contact_items.sql",
+    "round44_line_news_hardening.sql",
+    "round45_student_works_rich_text.sql",
+    "round46_teacher_works_detail_rich_text.sql",
+    "round47_complaint_attachment_urls.sql",
+    "round48_student_works_competition_type.sql",
+    "round50_integration_studio.sql",
+    "round51_learning_facilities.sql",
+    "round_student_courses_management.sql",
+    "round_student_works_legacy_backfill.sql",
+    "round_student_works_structure.sql",
+    "round_teacher_works_pdf_fields.sql"
+  ],
+  "seedOnly": [
+    "seed.sql",
+    "round49_demo_student_works_competition.sql",
+    "round_student_course_works_sample_data.sql"
+  ]
+}

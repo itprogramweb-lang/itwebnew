@@ -18,6 +18,16 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 35
+    services:
+      # Throwaway database with the same major version as production, only for the migration check.
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_PASSWORD: ci-disposable
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,6 +64,14 @@ jobs:
 
       - name: Unit and integration tests
         run: npm run test --if-present
+
+      - name: Apply all migrations to real PostgreSQL
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: ci-disposable
+          PGDATABASE: postgres
+        run: node scripts/db/migrate.mjs --psql
 
       - name: Build with isolated public placeholders
         env:
