@@ -40,7 +40,17 @@ const BAD = new Set(["offline", "degraded"]);
 const UNSURE = new Set(["unknown", "stale", "not_configured"]);
 const STALE_AFTER = 24 * 3600;
 
-export function diagnose(overview: Overview): Finding[] {
+export type Guard = { installed: boolean; stale?: boolean; findings?: { category: string; severity: string; title: string }[] };
+
+/** Host checks that need the guard: configuration drift, integrity and SSH abuse. */
+const GUARD_RULES = [
+  { id: "drift", title: "ค่าตั้งหรือไฟล์ระบบเปลี่ยน (Nginx, systemd, source)", categories: ["integrity", "drift", "ports", "privilege"], section: "security",
+    causes: ["มีการแก้โดยผู้ดูแลที่ยังไม่รับเป็น baseline", "ติดตั้งหรืออัปเดตโปรแกรม", "การแก้ที่ไม่ได้รับอนุญาต"], actions: ["ตรวจรายการในหน้าความปลอดภัย เทียบกับงานที่ทำจริง แล้วจึง accept"] },
+  { id: "intrusion", title: "การพยายามเข้าถึงเครื่อง (SSH / firewall)", categories: ["ssh", "firewall"], section: "security",
+    causes: ["การเดารหัสผ่านจากภายนอก", "การสแกนพอร์ต"], actions: ["ดูแหล่งที่มา (ปิดบังบางส่วน) และแจ้งผู้ดูแลเครือข่าย"] },
+];
+
+export function diagnose(overview: Overview, guard?: Guard | null): Finding[] {
   const byKey = new Map(overview.components.map((c) => [c.key, c]));
   const findings = RULES.map((rule): Finding => {
     const found = rule.keys.map((k) => byKey.get(k));
@@ -68,6 +78,15 @@ export function diagnose(overview: Overview): Finding[] {
     metric("disk", "พื้นที่ดิสก์ใกล้เต็ม", [["ดิสก์", latest.disk, th.disk_pct ?? 85, "%"]], ["log, backup หรือ image สะสม"], ["ตรวจขนาดตามหมวดก่อนลบสิ่งใด"]),
     metric("pressure", "CPU / RAM สูง", [["CPU", latest.cpu, th.cpu_pct ?? 90, "%"], ["RAM", latest.mem, th.mem_pct ?? 90, "%"]], ["งาน build หรือ backup ทำงานพร้อมกัน"], ["รอให้งานหนักเสร็จ แล้วดูแนวโน้มย้อนหลัง"]),
   );
+  for (const rule of GUARD_RULES) {
+    const usable = !!guard?.installed && !guard.stale;
+    const hits = usable ? (guard.findings ?? []).filter((f) => rule.categories.includes(f.category)) : [];
+    findings.push({
+      id: rule.id, title: rule.title, section: rule.section, causes: rule.causes, actions: rule.actions, safety: READ_ONLY,
+      verdict: !usable ? "unknown" : hits.length ? "problem" : "ok",
+      evidence: !usable ? ["ตัวตรวจเครื่อง (guard) ยังไม่ติดตั้งหรือข้อมูลเก่า"] : hits.length ? hits.slice(0, 5).map((f) => `${f.severity}: ${f.title}`) : ["ไม่พบสัญญาณ"],
+    });
+  }
   const order: Record<Verdict, number> = { problem: 0, unknown: 1, ok: 2 };
   return findings.sort((a, b) => order[a.verdict] - order[b.verdict]);
 }

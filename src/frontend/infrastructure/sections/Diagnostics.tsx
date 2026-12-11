@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { diagnose, type Finding, type Overview } from "@/lib/infra/diagnostics";
+import { diagnose, type Finding, type Guard, type Overview } from "@/lib/infra/diagnostics";
 import s from "../infra.module.css";
 import { useInfra } from "../context";
 import { sectionPath } from "../sections";
@@ -13,8 +13,9 @@ const VERDICT: Record<Finding["verdict"], [string, string]> = { problem: ["degra
 
 export default function Diagnostics() {
   const { data, error, at, refresh } = useInfra<Overview>("overview", undefined, { interval: null });
+  const guard = useInfra<Guard>("guard", undefined, { interval: null });
   if (!data) return error ? <ErrorBox message={`วินิจฉัยไม่ได้: ${error}`} onRetry={refresh} /> : <LoadingCards />;
-  const findings = diagnose(data);
+  const findings = diagnose(data, guard.data);
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">

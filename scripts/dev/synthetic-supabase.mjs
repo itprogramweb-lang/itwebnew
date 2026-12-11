@@ -236,7 +236,7 @@ async function storage(root, claims, req, url, raw) {
 }
 
 // ---------- server ----------
-export async function startSynthetic({ port = 0, seeds = true } = {}) {
+export async function startSynthetic({ port = 0, seeds = true, anonAlias } = {}) {
   const secret = randomBytes(32).toString("hex");
   const db = await openEmbedded();
   await applyAll((s) => db.exec(s), { seeds });
@@ -304,7 +304,8 @@ export async function startSynthetic({ port = 0, seeds = true } = {}) {
       }
       const raw = Buffer.concat(chunks);
       const bearer = (req.headers.authorization ?? "").replace(/^Bearer /i, "") || req.headers.apikey;
-      const claims = verify(bearer, secret);
+      // A production build inlines its anon key; tests may name that literal so server rendering is accepted.
+      const claims = anonAlias && bearer === anonAlias ? { role: "anon" } : verify(bearer, secret);
       if (url.pathname.startsWith("/storage/v1/object/public/")) return send(await storage(files, {}, req, url, raw));
       if (!claims) throw new Fail(401, { message: "invalid or expired token" });
       if (url.pathname.startsWith("/storage/v1/")) return send(await storage(files, claims, req, url, raw));

@@ -7,7 +7,7 @@ const healthy = () => ({ components: keys.map((key) => ({ key, label: key, statu
 const of = (o, id) => diagnose(o).find((f) => f.id === id);
 
 test("all healthy is reported as no signal", () => {
-  assert.deepEqual([...new Set(diagnose(healthy()).map((f) => f.verdict))], ["ok"]);
+  assert.deepEqual([...new Set(diagnose(healthy(), { installed: true, findings: [] }).map((f) => f.verdict))], ["ok"]);
 });
 
 test("no data is unknown, never healthy", () => {
@@ -30,4 +30,12 @@ test("stale backup is a problem; stale monitoring data is unknown", () => {
   const s = healthy();
   s.components.find((c) => c.key === "replication").ageSeconds = 100_000;
   assert.equal(of(s, "replication").verdict, "unknown");
+});
+
+test("guard findings drive the drift and intrusion rules, and a missing guard is unknown", () => {
+  const verdicts = (guard) => Object.fromEntries(diagnose({ components: [] }, guard).filter((f) => ["drift", "intrusion"].includes(f.id)).map((f) => [f.id, f.verdict]));
+  assert.deepEqual(verdicts(undefined), { drift: "unknown", intrusion: "unknown" });
+  assert.deepEqual(verdicts({ installed: true, stale: true, findings: [] }), { drift: "unknown", intrusion: "unknown" });
+  assert.deepEqual(verdicts({ installed: true, findings: [] }), { drift: "ok", intrusion: "ok" });
+  assert.deepEqual(verdicts({ installed: true, findings: [{ category: "drift", severity: "medium", title: "x" }] }), { drift: "problem", intrusion: "ok" });
 });
