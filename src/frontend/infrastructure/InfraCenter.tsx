@@ -1,15 +1,15 @@
 "use client";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import {
-  Bell, Command, KeyRound, Keyboard, Loader2, Maximize2, Minimize2, Monitor, Moon, RefreshCw, Search, ShieldAlert, Sun,
-} from "lucide-react";
+import { Bell, Keyboard, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "./infra.module.css";
-import { readMfaState, verifyTotp, type MfaState } from "./client";
+import { readMfaState, type MfaState } from "./client";
+import MfaGate from "@/frontend/workspace/MfaGate";
 import { DEFAULT_WIDGETS, InfraContext, useInfra, type ActionDef, type InfraCtx, type Prefs, type SectionId } from "./context";
-import { SECTIONS, sectionPath } from "./sections";
+import { NAV_GROUPS, SECTIONS, sectionPath } from "./sections";
+import WorkspaceShell, { type PaletteItem } from "@/frontend/workspace/WorkspaceShell";
+import type { NavGroup } from "@/frontend/workspace/nav";
 import ActionDialog from "./ActionDialog";
 import { StatusPill, Updated } from "./ui";
 import Overview from "./sections/Overview";
@@ -48,17 +48,6 @@ function loadPrefs(): Prefs {
   }
 }
 
-function usePrefersDark() {
-  const [dark, setDark] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-color-scheme: dark)").matches);
-  useEffect(() => {
-    const mq = window.matchMedia("(prefers-color-scheme: dark)");
-    const on = () => setDark(mq.matches);
-    mq.addEventListener("change", on);
-    return () => mq.removeEventListener("change", on);
-  }, []);
-  return dark;
-}
-
 function isTyping(e: KeyboardEvent) {
   const t = e.target as HTMLElement | null;
   return !!t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable);
@@ -71,12 +60,8 @@ export default function InfraCenter({ section }: { section: SectionId }) {
   const [refreshKey, setRefreshKey] = useState(0);
   const [action, setAction] = useState<ActionDef | null>(null);
   const [toast, setToast] = useState<{ msg: string; tone: "ok" | "bad" | "info"; id: number } | null>(null);
-  const [palette, setPalette] = useState(false);
   const [help, setHelp] = useState(false);
-  const [full, setFull] = useState(false);
   const [mfa, setMfa] = useState<MfaState | null>(null);
-  const prefersDark = usePrefersDark();
-  const theme = prefs.theme === "system" ? (prefersDark ? "dark" : "light") : prefs.theme;
 
   useEffect(() => {
     const tick = () => setNow(Date.now());
@@ -108,17 +93,13 @@ export default function InfraCenter({ section }: { section: SectionId }) {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((p) => !p); return; }
       if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "r") refresh();
-      else if (e.key === "f") setFull((f) => !f);
-      else if (e.key === "t") setPrefs({ theme: theme === "dark" ? "light" : "dark" });
       else if (e.key === "?") setHelp(true);
-      else if (e.key === "Escape") { setFull(false); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [refresh, setPrefs, theme]);
+  }, [refresh]);
 
   const ctx: InfraCtx = useMemo(() => ({
     refreshKey, refreshSeconds: prefs.refreshSeconds, now, prefs, setPrefs, navigate, runAction: setAction, toast: showToast, refresh,
@@ -127,62 +108,43 @@ export default function InfraCenter({ section }: { section: SectionId }) {
   const body = mfa === null ? (
     <div className={cn("flex items-center justify-center gap-2 py-24 text-sm", s.muted)}><Loader2 className="w-4 h-4 animate-spin" />กำลังตรวจสอบสิทธิ์และ MFA...</div>
   ) : mfa.aal !== "aal2" ? (
-    <MfaGate mfa={mfa} onVerified={() => readMfaState().then(setMfa)} />
+    <MfaGate title="ศูนย์ควบคุมเซิร์ฟเวอร์" mfa={mfa} onVerified={() => readMfaState().then(setMfa)} />
   ) : (
     <SectionBody section={section} />
   );
 
+  const groups: NavGroup[] = NAV_GROUPS.map((g) => ({
+    title: g.title,
+    items: g.ids.map((id) => {
+      const x = SECTIONS.find((sec) => sec.id === id)!;
+      return { id: x.id, label: x.label, href: sectionPath(x.id), icon: x.icon, keywords: x.keywords + " " + x.desc };
+    }),
+  }));
+  const commands: PaletteItem[] = [
+    { key: "a-refresh", label: "รีเฟรชข้อมูลทั้งหมด", hint: "R", kw: "refresh reload", run: refresh },
+    { key: "a-help", label: "แสดงปุ่มลัด", hint: "?", kw: "help shortcut", run: () => setHelp(true) },
+    { key: "a-tel", label: "เก็บ telemetry ใหม่ทันที", hint: "งาน", kw: "telemetry refresh collect", run: () => setAction({ op: "telemetry.refresh", title: "เก็บ telemetry ใหม่", description: "สั่ง itweb-ops-telemetry ให้เก็บสถานะระบบรอบใหม่ทันที (ใช้เวลาไม่กี่วินาที)" }) },
+    { key: "a-deploy", label: "ตรวจ release ที่อนุมัติแล้ว", hint: "MFA", kw: "deploy release check github", run: () => setAction({ op: "deploy.check", fresh: true, title: "ตรวจ release ที่อนุมัติแล้ว", description: "สั่ง deploy controller ทำงานหนึ่งรอบ: จะ deploy เฉพาะ commit ล่าสุดของ candidate ที่ผ่าน CI, ได้รับอนุมัติ และมี attestation ถูกต้องเท่านั้น", impact: ["ถ้ามี release ใหม่ที่อนุมัติแล้ว เว็บจะสลับ release (หยุดตอบสนองราว 10–30 วินาที)", "ถ้าไม่มี จะไม่มีการเปลี่ยนแปลง"] }) },
+  ];
+
   return (
     <InfraContext.Provider value={ctx}>
-      <div className={cn(s.root, "-m-4 lg:-m-8 min-h-[calc(100%+2rem)] lg:min-h-[calc(100%+4rem)]", full && s.fullscreen)} data-theme={theme} data-density={prefs.density}>
-        <header className={s.hero}>
-          <div className={s.heroGlow} aria-hidden />
-          <div className="relative px-4 lg:px-8 pt-5 pb-3">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-[11px] font-semibold tracking-wide uppercase" style={{ color: "var(--ic-accent-2)" }}>
-                  <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: "var(--ic-accent)" }} />CT Infrastructure Command Center
-                </div>
-                <h1 className="text-xl lg:text-2xl font-bold tracking-tight mt-1">ศูนย์ควบคุมโครงสร้างพื้นฐาน</h1>
-                <p className={cn("text-sm mt-0.5", s.muted)}>{SECTIONS.find((x) => x.id === section)?.desc}</p>
-              </div>
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {mfa?.aal === "aal2" && <HeaderStatus />}
-                <button type="button" className={cn(s.btn, "hidden sm:inline-flex")} onClick={() => setPalette(true)} aria-label="เปิด command palette">
-                  <Search className="w-4 h-4" /><span className={s.muted}>ค้นหา / สั่งงาน</span><span className={s.kbd}>Ctrl K</span>
-                </button>
-                <button type="button" className={cn(s.btn, s.iconBtn)} onClick={refresh} aria-label="รีเฟรชข้อมูล" title="รีเฟรช (R)"><RefreshCw className="w-4 h-4" /></button>
-                {mfa?.aal === "aal2" && <NotificationBell />}
-                <button type="button" className={cn(s.btn, s.iconBtn)} title="ธีม (T)" aria-label={`ธีมปัจจุบัน ${prefs.theme}`}
-                  onClick={() => setPrefs({ theme: prefs.theme === "light" ? "dark" : prefs.theme === "dark" ? "system" : "light" })}>
-                  {prefs.theme === "light" ? <Sun className="w-4 h-4" /> : prefs.theme === "dark" ? <Moon className="w-4 h-4" /> : <Monitor className="w-4 h-4" />}
-                </button>
-                <button type="button" className={cn(s.btn, s.iconBtn)} onClick={() => setFull((f) => !f)} aria-label="เต็มจอ" title="เต็มจอ (F)">
-                  {full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-                </button>
-                <button type="button" className={cn(s.btn, s.iconBtn, "hidden sm:inline-flex")} onClick={() => setHelp(true)} aria-label="ปุ่มลัด" title="ปุ่มลัด (?)"><Keyboard className="w-4 h-4" /></button>
-              </div>
-            </div>
-            <nav className={cn(s.tabBar, "mt-4 -mx-1 px-1")} aria-label="ส่วนของศูนย์ควบคุม">
-              {SECTIONS.map((x) => {
-                const Icon = x.icon;
-                return (
-                  <Link key={x.id} href={sectionPath(x.id)} className={cn(s.tab, x.id === section && s.tabActive)} aria-current={x.id === section ? "page" : undefined}>
-                    <Icon className="w-3.5 h-3.5" />{x.label}
-                  </Link>
-                );
-              })}
-            </nav>
-          </div>
-        </header>
-        <main className="px-4 lg:px-8 py-6">{body}</main>
-        {palette && <Palette onClose={() => setPalette(false)} onPick={(fn) => { setPalette(false); fn(); }} ctx={ctx} setFull={setFull} />}
+      <WorkspaceShell workspace="infrastructure" groups={groups} activeId={section} theme={prefs.theme} onTheme={(t) => setPrefs({ theme: t })} density={prefs.density} commands={commands}
+        actions={<>
+          {mfa?.aal === "aal2" && <HeaderStatus />}
+          <button type="button" className={cn(s.btn, s.iconBtn)} onClick={refresh} aria-label="รีเฟรชข้อมูล" title="รีเฟรช (R)"><RefreshCw className="w-4 h-4" /></button>
+          {mfa?.aal === "aal2" && <NotificationBell />}
+        </>}>
+        <div className="px-4 lg:px-8 py-6">
+          <p className={cn("text-sm mb-4", s.muted)}>{SECTIONS.find((x) => x.id === section)?.desc}</p>
+          {body}
+        </div>
         {help && <ShortcutHelp onClose={() => setHelp(false)} />}
         {action && <ActionDialog action={action} onClose={() => { setAction(null); refresh(); }} onToast={showToast} />}
         {toast && (
           <div className={s.toast} role="status" style={{ borderLeft: `3px solid ${toast.tone === "ok" ? "var(--ic-ok)" : toast.tone === "bad" ? "var(--ic-bad)" : "var(--ic-info)"}` }}>{toast.msg}</div>
         )}
-      </div>
+      </WorkspaceShell>
     </InfraContext.Provider>
   );
 }
@@ -249,83 +211,6 @@ function NotificationBell() {
         </div>
       )}
     </div>
-  );
-}
-
-function MfaGate({ mfa, onVerified }: { mfa: MfaState; onVerified: () => void }) {
-  const [code, setCode] = useState("");
-  const [err, setErr] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  return (
-    <div className={cn(s.card, "max-w-lg mx-auto mt-6 text-center")}>
-      <div className="w-12 h-12 mx-auto rounded-2xl grid place-items-center mb-3" style={{ background: "var(--ic-accent-soft)", color: "var(--ic-accent-2)" }}><ShieldAlert className="w-6 h-6" /></div>
-      <h2 className="font-bold">ต้องยืนยัน MFA ก่อนเข้าใช้</h2>
-      <p className={cn("text-sm mt-1 leading-relaxed", s.muted)}>ศูนย์ควบคุมโครงสร้างพื้นฐานเปิดให้เฉพาะ Super Admin ที่ยืนยันตัวตนด้วย TOTP (MFA ระดับ aal2) ในเซสชันนี้</p>
-      {mfa.hasFactor ? (
-        <form className="mt-4 flex gap-2" onSubmit={async (e) => {
-          e.preventDefault(); setBusy(true); setErr(null);
-          const r = await verifyTotp(code); setBusy(false);
-          if (r.ok) onVerified(); else setErr(r.message ?? "ยืนยันไม่สำเร็จ");
-        }}>
-          <input className={cn(s.input, "tracking-[0.4em] text-center font-semibold")} inputMode="numeric" autoComplete="one-time-code" maxLength={6}
-            value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-label="รหัส TOTP 6 หลัก" placeholder="000000" />
-          <button type="submit" className={cn(s.btn, s.btnPrimary)} disabled={busy || code.length !== 6}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}ยืนยัน</button>
-        </form>
-      ) : (
-        <div className="mt-4 text-sm">
-          บัญชีนี้ยังไม่ได้ตั้งค่า MFA — <Link href="/dashboard/account" className={cn("font-semibold underline", s.accentText)}>ตั้งค่า MFA ที่หน้าบัญชีของฉัน</Link>
-        </div>
-      )}
-      {err && <div className="mt-3 text-sm" role="alert" style={{ color: "var(--ic-bad)" }}>{err}</div>}
-    </div>
-  );
-}
-
-function Palette({ onClose, onPick, ctx, setFull }: { onClose: () => void; onPick: (fn: () => void) => void; ctx: InfraCtx; setFull: (fn: (f: boolean) => boolean) => void }) {
-  const [q, setQ] = useState("");
-  const [idx, setIdx] = useState(0);
-  const items = useMemo(() => {
-    const nav = SECTIONS.map((x) => ({ key: "nav-" + x.id, label: x.label, hint: "ไปที่หน้า", kw: x.keywords + " " + x.desc, run: () => ctx.navigate(x.id) }));
-    const acts = [
-      { key: "a-refresh", label: "รีเฟรชข้อมูลทั้งหมด", hint: "R", kw: "refresh reload", run: () => ctx.refresh() },
-      { key: "a-theme", label: "สลับธีมสว่าง/มืด", hint: "T", kw: "theme dark light", run: () => ctx.setPrefs({ theme: ctx.prefs.theme === "dark" ? "light" : "dark" }) },
-      { key: "a-full", label: "โหมดเต็มจอ (มอนิเตอร์)", hint: "F", kw: "fullscreen monitor", run: () => setFull((f) => !f) },
-      { key: "a-tel", label: "เก็บ telemetry ใหม่ทันที", hint: "งาน", kw: "telemetry refresh collect", run: () => ctx.runAction({ op: "telemetry.refresh", title: "เก็บ telemetry ใหม่", description: "สั่ง itweb-ops-telemetry ให้เก็บสถานะระบบรอบใหม่ทันที (ใช้เวลาไม่กี่วินาที)" }) },
-      { key: "a-deploy", label: "ตรวจ release ที่อนุมัติแล้ว", hint: "MFA", kw: "deploy release check github", run: () => ctx.runAction({ op: "deploy.check", fresh: true, title: "ตรวจ release ที่อนุมัติแล้ว", description: "สั่ง deploy controller ทำงานหนึ่งรอบ: จะ deploy เฉพาะ commit ล่าสุดของ candidate ที่ผ่าน CI, ได้รับอนุมัติ และมี attestation ถูกต้องเท่านั้น", impact: ["ถ้ามี release ใหม่ที่อนุมัติแล้ว เว็บจะสลับ release (หยุดตอบสนองราว 10–30 วินาที)", "ถ้าไม่มี จะไม่มีการเปลี่ยนแปลง"] }) },
-    ];
-    const all = [...nav, ...acts];
-    const t = q.trim().toLowerCase();
-    return t ? all.filter((i) => (i.label + " " + i.kw).toLowerCase().includes(t)) : all;
-  }, [q, ctx, setFull]);
-  return (
-    <>
-      <div className={s.overlay} onClick={onClose} aria-hidden />
-      <div className={cn(s.dialog, s.palette)} role="dialog" aria-modal="true" aria-label="Command palette">
-        <div className="flex items-center gap-2 px-4 h-12 border-b" style={{ borderColor: "var(--ic-border)" }}>
-          <Command className={cn("w-4 h-4", s.muted)} />
-          <input autoFocus className="flex-1 bg-transparent outline-none text-sm" placeholder="พิมพ์ชื่อหน้า หรือคำสั่ง..." value={q} aria-label="ค้นหาคำสั่ง"
-            onChange={(e) => { setQ(e.target.value); setIdx(0); }}
-            onKeyDown={(e) => {
-              if (e.key === "ArrowDown") { e.preventDefault(); setIdx((i) => Math.min(items.length - 1, i + 1)); }
-              else if (e.key === "ArrowUp") { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)); }
-              else if (e.key === "Enter" && items[idx]) { e.preventDefault(); onPick(items[idx].run); }
-              else if (e.key === "Escape") onClose();
-            }} />
-          <span className={s.kbd}>Esc</span>
-        </div>
-        <ul className="max-h-[50vh] overflow-y-auto p-2" role="listbox">
-          {items.length === 0 && <li className={cn("px-3 py-6 text-sm text-center", s.muted)}>ไม่พบคำสั่ง</li>}
-          {items.map((it, i) => (
-            <li key={it.key} role="option" aria-selected={i === idx}>
-              <button type="button" className={cn("w-full flex items-center justify-between gap-3 px-3 h-10 rounded-lg text-sm text-left", i === idx && s.surface3)}
-                onMouseEnter={() => setIdx(i)} onClick={() => onPick(it.run)}>
-                <span>{it.label}</span><span className={cn("text-xs", s.muted)}>{it.hint}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </>
   );
 }
 

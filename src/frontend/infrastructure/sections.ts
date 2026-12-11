@@ -20,6 +20,14 @@ export const SECTIONS: { id: SectionId; label: string; slug: string; icon: typeo
   { id: "settings", label: "ตั้งค่าโครงสร้างพื้นฐาน", slug: "settings", icon: Settings2, desc: "การแสดงผล เกณฑ์แจ้งเตือน", keywords: "settings preference threshold theme" },
 ];
 
+export const NAV_GROUPS: { title: string; ids: SectionId[] }[] = [
+  { title: "ภาพรวม", ids: ["overview", "incidents"] },
+  { title: "ระบบ", ids: ["servers", "database", "backup", "ha"] },
+  { title: "เผยแพร่และเครือข่าย", ids: ["deploy", "domains"] },
+  { title: "ความปลอดภัยและการดูแล", ids: ["security", "automation", "activity"] },
+  { title: "อื่น ๆ", ids: ["docs", "settings"] },
+];
+
 export const BASE_PATH = "/dashboard/infrastructure";
 
 export function sectionPath(id: SectionId): string {

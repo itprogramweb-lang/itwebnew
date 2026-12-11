@@ -28,7 +28,7 @@ import {
 import type { User } from "@/types";
 import { siteData } from "@/data/site";
 import { RoleBadge } from "@/components/ui/badges";
-import InfraNavGroup from "@/components/dashboard/InfraNavGroup";
+import { WORKSPACES } from "@/frontend/workspace/nav";
 
 interface NavItem {
   href: string;
@@ -161,7 +161,18 @@ export default function DashboardSidebar({
               );
             })}
           </ul>
-          {user.role === "super_admin" && <InfraNavGroup pathname={pathname} onNavigate={onClose} />}
+          {user.role === "super_admin" && (
+            <ul className="mt-4 pt-3 border-t border-slate-100 space-y-1">
+              {Object.values(WORKSPACES).map(({ href, label, icon: Icon }) => (
+                <li key={href}>
+                  <Link href={href} onClick={onClose} className="flex items-center gap-3 px-3 min-h-10 py-1.5 rounded-xl text-sm text-slate-700 hover:bg-slate-100 transition">
+                    <Icon className="w-4 h-4 shrink-0" />
+                    {label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </nav>
 
         {/* Logout */}
