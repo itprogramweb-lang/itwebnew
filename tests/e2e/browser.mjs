@@ -62,7 +62,8 @@ const wd = async (method, path, data) => {
 let session;
 try {
   for (const url of [WD + "/status", APP + "/login"]) for (let i = 0; i < 60; i++) { try { await fetch(url); break; } catch { await sleep(500); } }
-  session = (await wd("POST", "/session", { capabilities: { alwaysMatch: { browserName: "firefox", "moz:firefoxOptions": { args: ["-headless"] } } } })).sessionId;
+  const created = await wd("POST", "/session", { capabilities: { alwaysMatch: { browserName: "firefox", webSocketUrl: true, "moz:firefoxOptions": { args: ["-headless"] } } } });
+  session = created.sessionId;
   const S = `/session/${session}`;
   const js = (script, ...args) => wd("POST", S + "/execute/sync", { script, args });
   const go = (path) => wd("POST", S + "/url", { url: APP + path });
@@ -188,6 +189,32 @@ try {
   }
   await js("document.querySelector('[aria-label=\"เปิดเมนู\"]').click()");
   await shot("mobile-menu");
+
+  // Firefox will not shrink its window below ~500px, so a phone width needs the BiDi viewport override.
+  const bidi = new WebSocket(created.capabilities.webSocketUrl);
+  await new Promise((resolve, reject) => { bidi.onopen = resolve; bidi.onerror = reject; });
+  const context = await wd("GET", S + "/window");
+  let seq = 0;
+  const viewport = (value) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    bidi.onmessage = (m) => { const r = JSON.parse(m.data); if (r.id === id) r.type === "success" ? resolve() : reject(new Error(r.message)); };
+    bidi.send(JSON.stringify({ id, method: "browsingContext.setViewport", params: { context, viewport: value } }));
+  });
+  await viewport({ width: 360, height: 740 });
+  checks.phone_width = await js("return window.innerWidth");
+  const wide = [];
+  for (const path of ["", "/line", "/jobs", "/webhooks", "/providers", "/credentials", "/prompts", "/test", "/usage", "/history", "/settings"].map((p) => `/dashboard/integrations${p}`)
+    .concat(["", "/diagnostics", "/servers", "/performance", "/database", "/backup", "/ha", "/deploy", "/domains", "/developer", "/security", "/maintenance", "/automation", "/activity", "/incidents", "/notifications", "/docs", "/settings"].map((p) => `/dashboard/infrastructure${p}`))) {
+    await go(path);
+    await sleep(2500);
+    const px = await overflow();
+    if (px > 0) wide.push(`${path}: ${px}px`);
+  }
+  checks.phone_pages_overflowing = wide;
+  await shot("phone-360");
+  checks.phone_header_fits = await js("const h = document.querySelector('h1'); return h.scrollWidth <= h.clientWidth");
+  await viewport(null);
+  bidi.close();
 
   await size(1440, 950);
   await login("staff");

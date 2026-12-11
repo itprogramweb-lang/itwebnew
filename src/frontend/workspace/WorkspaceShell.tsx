@@ -116,17 +116,18 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
             </nav>
           </div>
           <div className="flex items-center gap-1.5">
-            <button type="button" className={cn(s.btn, "hidden sm:inline-flex")} onClick={() => setPalette(true)} aria-label="เปิด command palette">
+            {/* .btn sets display, which beats a "hidden" utility, so the wrapper is what hides on phones. */}
+            <span className="hidden sm:contents"><button type="button" className={s.btn} onClick={() => setPalette(true)} aria-label="เปิด command palette">
               <Search className="w-4 h-4" /><span className={cn("hidden xl:inline", s.muted)}>ค้นหา / สั่งงาน</span><span className={s.kbd}>Ctrl K</span>
-            </button>
+            </button></span>
             {actions}
             <button type="button" className={cn(s.btn, s.iconBtn)} title="ธีม (T)" aria-label={`ธีมปัจจุบัน ${theme}`}
               onClick={() => onTheme(theme === "light" ? "dark" : theme === "dark" ? "system" : "light")}>
               {theme === "light" ? <Sun className="w-4 h-4" /> : theme === "dark" ? <Moon className="w-4 h-4" /> : <Monitor className="w-4 h-4" />}
             </button>
-            <button type="button" className={cn(s.btn, s.iconBtn, "hidden sm:inline-flex")} onClick={() => setFull((f) => !f)} aria-label="เต็มจอ" title="เต็มจอ (F)">
+            <span className="hidden sm:contents"><button type="button" className={cn(s.btn, s.iconBtn)} onClick={() => setFull((f) => !f)} aria-label="เต็มจอ" title="เต็มจอ (F)">
               {full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
-            </button>
+            </button></span>
           </div>
         </header>
         <main className={w.content} tabIndex={0} aria-label="เนื้อหาหลัก">
