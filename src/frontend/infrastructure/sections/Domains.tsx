@@ -29,6 +29,18 @@ type Check = {
 
 const CHECK_TH: Record<string, string> = { aMatchesEndpoint: "A record ชี้ไปปลายทางที่อนุมัติ", noUnexpectedAAAA: "ไม่มี AAAA ที่ไม่คาดหมาย", caaAllowsLetsEncrypt: "CAA อนุญาต Let's Encrypt" };
 
+function DomainHistory() {
+  const h = useInfra<{ items: { at: string; title: string; detail: string }[] }>("activity", { source: "admin", q: "domain.", since: "7d", page: 1 });
+  return (
+    <Card title="ประวัติการจัดการโดเมน (7 วันล่าสุด)">
+      {!h.data ? <p className={cn("text-sm", s.muted)}>{h.error ?? "กำลังอ่าน..."}</p> : h.data.items.length === 0 ? <p className={cn("text-sm", s.muted)}>ไม่มีรายการในช่วงนี้</p> : (
+        <ul className="text-sm space-y-1">{h.data.items.slice(0, 20).map((i, n) => <li key={n} className="flex flex-wrap justify-between gap-2"><span className="break-all">{i.title} · {i.detail}</span><span className={s.muted}>{fmtDateTime(i.at)}</span></li>)}</ul>
+      )}
+      <p className={cn("text-xs mt-2", s.muted)}>รายการเก่ากว่านี้อยู่ใน audit log ของ broker บนเครื่อง</p>
+    </Card>
+  );
+}
+
 export default function Domains() {
   const ctx = useInfraCtx();
   const d = useInfra<Domains>("domains", undefined, { interval: 120 });
@@ -152,7 +164,10 @@ export default function Domains() {
         approvedEndpoints={x.approvedEndpoints}
         certificateStaging={x.certificateStaging}
         check={check}
+        currentHost={x.current[0]?.domain}
       />
+
+      <DomainHistory />
 
       <Card title={`โดเมนที่รอเปิดใช้ (${x.managed.length})`} icon={<Globe className="w-4 h-4" />}>
         {x.managed.length === 0 ? <Empty title="ยังไม่มีโดเมนในรายการ">ตรวจ DNS แล้วกด “เพิ่มในรายการ” — การเปิดใช้จริงต้องผ่าน DNS + ปลายทางที่อนุมัติ + ใบรับรอง (ทดสอบด้วย staging CA ก่อน)</Empty> : (

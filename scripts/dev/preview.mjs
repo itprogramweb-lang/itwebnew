@@ -1,5 +1,6 @@
 // Preview a git revision with synthetic data, contained so that unreviewed code is safe to run:
 //   node scripts/dev/preview.mjs <revision> [--hours 2]
+//   node scripts/dev/preview.mjs status | stop
 // bubblewrap: no network, no home directory, no /etc or /run secrets, only an exported copy of the revision.
 // systemd (user): memory, CPU and run-time limits. One preview at a time; loopback only.
 import { spawn, execFileSync } from "node:child_process";
@@ -26,8 +27,32 @@ export function sandboxArgs({ work, relay, modules, node }) {
   ];
 }
 
+const lockPath = () => join(tmpdir(), `itweb-preview-${process.getuid()}.lock`);
+const statePath = () => join(tmpdir(), `itweb-preview-${process.getuid()}.json`);
+
+/** The running preview, if its process is still alive. Stale files are ignored. */
+export function previewStatus(file = statePath()) {
+  try {
+    const state = JSON.parse(readFileSync(file, "utf8"));
+    process.kill(state.pid, 0);
+    return state;
+  } catch {
+    return null;
+  }
+}
+
 async function main() {
   const [revision, ...rest] = process.argv.slice(2);
+  if (revision === "status" || revision === "stop") {
+    const state = previewStatus();
+    if (!state) return void console.log("no preview is running");
+    if (revision === "stop") {
+      process.kill(state.pid, "SIGTERM");
+      return void console.log("stopping the preview");
+    }
+    const health = await fetch(`http://127.0.0.1:${APP_PORT}/login`, { signal: AbortSignal.timeout(5000) }).then((r) => (r.ok ? "healthy" : `http ${r.status}`), () => "starting or unreachable");
+    return void console.log(`${state.sha.slice(0, 12)} ${health}, expires ${new Date(state.expiresAt).toLocaleString()}\nlog: ${state.log}`);
+  }
   const hours = rest[0] === "--hours" ? Number(rest[1]) : 2;
   if (!revision || revision.startsWith("-") || !(hours > 0 && hours <= 8)) {
     console.error("usage: node scripts/dev/preview.mjs <revision> [--hours 0..8]");
@@ -38,7 +63,7 @@ async function main() {
     console.error("That revision locks different dependencies. Check it out in its own worktree, run npm ci, and run preview from there.");
     process.exit(1);
   }
-  const lock = join(tmpdir(), `itweb-preview-${process.getuid()}.lock`);
+  const lock = lockPath();
   try { writeFileSync(lock, String(process.pid), { flag: "wx" }); }
   catch {
     const owner = Number(readFileSync(lock, "utf8"));
@@ -87,7 +112,9 @@ async function main() {
     for (const server of bridges) server.close();
     rmSync(base, { recursive: true, force: true });
     rmSync(lock, { force: true });
+    rmSync(statePath(), { force: true });
   };
+  writeFileSync(statePath(), JSON.stringify({ pid: process.pid, sha, log, expiresAt: Date.now() + hours * 3600_000 }), { mode: 0o600 });
   for (const signal of ["SIGINT", "SIGTERM"]) {
     process.on(signal, () => { try { execFileSync("systemctl", ["--user", "stop", `${unit}.scope`]); } catch { child.kill(); } });
   }

@@ -84,6 +84,19 @@ export function wizardSteps(input: WizardInput): WizardStep[] {
   return steps;
 }
 
+/** Shown for review only: the browser never writes web server configuration. */
+export function redirectPreview(oldHost: string, newHost: string) {
+  const host = /^[a-z0-9.-]{1,253}$/;
+  if (typeof oldHost !== "string" || typeof newHost !== "string" || !host.test(oldHost) || !host.test(newHost) || oldHost === newHost) return null;
+  return `# ใช้หลังยืนยันว่าโดเมนใหม่ใช้งานได้จริง เริ่มด้วย 302 แล้วค่อยเปลี่ยนเป็น 301
+server {
+    listen 443 ssl;
+    server_name ${oldHost};
+    # ssl_certificate ของ ${oldHost} (ต้องยังต่ออายุอยู่)
+    return 302 https://${newHost}$request_uri;
+}`;
+}
+
 export const ROLLBACK = [
   "คง DNS และใบรับรองของโดเมนเดิมไว้ตลอดการย้าย",
   "ถ้าเว็บผ่านโดเมนใหม่มีปัญหา ให้ผู้ใช้กลับไปใช้โดเมนเดิม และขอ DNS ถอดระเบียนใหม่",

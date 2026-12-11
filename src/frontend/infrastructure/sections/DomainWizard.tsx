@@ -6,7 +6,7 @@ import s from "../infra.module.css";
 import { infraGet } from "../client";
 import { useInfra } from "../context";
 import { Card, CopyButton } from "../ui";
-import { ROLLBACK, wizardSteps, type StepState, type WizardInput } from "@/lib/infra/domainWizard";
+import { redirectPreview, ROLLBACK, wizardSteps, type StepState, type WizardInput } from "@/lib/infra/domainWizard";
 
 const MARK: Record<StepState, [typeof Circle, string]> = {
   done: [CheckCircle2, "ตรวจแล้ว"], manual: [UserCheck, "ยืนยันเอง"], action: [CircleDot, "ต้องทำ"], blocked: [CircleAlert, "ติดเงื่อนไข"], waiting: [Circle, "รอขั้นก่อน"],
@@ -14,7 +14,7 @@ const MARK: Record<StepState, [typeof Circle, string]> = {
 const CONFIRMABLE = ["test", "callbacks", "external", "approval", "redirect", "rollback"];
 const STORE = "itweb-domain-wizard-v1";
 
-type Props = Omit<WizardInput, "confirmed" | "previewed" | "ha">;
+type Props = { currentHost?: string } & Omit<WizardInput, "confirmed" | "previewed" | "ha">;
 
 export default function DomainWizard(props: Props) {
   const { domain } = props;
@@ -66,6 +66,12 @@ export default function DomainWizard(props: Props) {
       </ol>
       {error && <p role="alert" className="text-sm mt-3">ดูตัวอย่างไม่ได้: {error}</p>}
       {preview?.domain === domain && <pre className={cn(s.logBox, "p-3 mt-3 text-xs overflow-auto max-h-64")}>{preview.nginx}</pre>}
+      {props.currentHost && redirectPreview(props.currentHost, domain) && (
+        <details className="mt-3 text-sm">
+          <summary className="font-semibold cursor-pointer">ตัวอย่าง redirect จากโดเมนเดิม (ไม่ได้ติดตั้งให้)</summary>
+          <pre className={cn(s.logBox, "p-3 mt-2 text-xs overflow-auto")} tabIndex={0}>{redirectPreview(props.currentHost, domain)}</pre>
+        </details>
+      )}
       <details className="mt-3 text-sm">
         <summary className="font-semibold cursor-pointer">ขั้นตอนย้อนกลับ</summary>
         <ul className={cn("list-disc ml-5 mt-1", s.text2)}>{ROLLBACK.map((r) => <li key={r}>{r}</li>)}</ul>

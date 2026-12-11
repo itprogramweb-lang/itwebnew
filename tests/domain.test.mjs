@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wizardSteps, validDomain } from "../src/lib/infra/domainWizard.ts";
+import { wizardSteps, redirectPreview, validDomain } from "../src/lib/infra/domainWizard.ts";
 import { canonicalSiteUrl, configuredSiteOrigin, trustedOrigins, FALLBACK_SITE_URL } from "../src/lib/siteConfig.ts";
 
 test("canonical URL ignores unsafe values", () => {
@@ -44,4 +44,11 @@ test("activation needs registration, DNS and approval; registration alone is not
 test("unhealthy HA blocks readiness; human confirmations are labelled manual", () => {
   assert.equal(state({ ...base, ha: [{ key: "replication", status: "degraded" }] }, "ha"), "blocked");
   assert.equal(state({ ...base, confirmed: { test: true } }, "test"), "manual");
+});
+
+test("redirect preview refuses anything that is not a pair of different host names", () => {
+  assert.match(redirectPreview("old.example", "new.example"), /return 302 https:\/\/new\.example\$request_uri;/);
+  for (const [a, b] of [["old.example", "old.example"], ["a; return 200", "b.example"], ["a.example", "b.example\nserver {"], [undefined, "b.example"]]) {
+    assert.equal(redirectPreview(a, b), null);
+  }
 });
