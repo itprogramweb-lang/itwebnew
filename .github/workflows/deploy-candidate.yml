@@ -88,8 +88,9 @@ jobs:
   attest_candidate_release:
     # Signing is intentionally separated from PR validation. The GitHub
     # environment must have a required reviewer before this job can mint an
-    # OIDC signing certificate or write repository attestations.
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/candidate'
+    # OIDC signing certificate or write repository attestations. Runs after a
+    # merge (push to candidate) and waits for "Review deployments" approval.
+    if: github.ref == 'refs/heads/candidate' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 10
