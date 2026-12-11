@@ -28,6 +28,7 @@ import {
 import type { User } from "@/types";
 import { siteData } from "@/data/site";
 import { RoleBadge } from "@/components/ui/badges";
+import InfraNavGroup from "@/components/dashboard/InfraNavGroup";
 
 interface NavItem {
   href: string;
@@ -160,6 +161,7 @@ export default function DashboardSidebar({
               );
             })}
           </ul>
+          {user.role === "super_admin" && <InfraNavGroup pathname={pathname} onNavigate={onClose} />}
         </nav>
 
         {/* Logout */}
