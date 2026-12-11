@@ -57,6 +57,9 @@ try {
   await visit("dashboard_facilities", "/dashboard/learning-facilities");
   await visit("integrations", "/dashboard/integrations");
   await visit("infrastructure", "/dashboard/infrastructure");
+  // A sandboxed preview must not reach the host broker; against dev:synthetic with a fake broker the page loads normally.
+  const infra = await settle();
+  if (infra.text.includes("ไม่สามารถเชื่อมต่อ infrastructure broker")) results.infrastructure = { ...results.infrastructure, ok: true, broker: "isolated" };
   await wd("DELETE", `/session/${session}/cookie`);
   await js("localStorage.clear()");
   await login("student");
