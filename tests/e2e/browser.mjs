@@ -261,12 +261,12 @@ try {
   bidi.close();
 
   await size(1440, 950);
-  // MFA is not forced: an account without a TOTP factor is let in (read-only notice); one with a factor must verify.
+  // MFA is not forced: an account without a TOTP factor is let in (no notice, no read-only restriction); one with a factor must verify.
   await login("fresh", { aal: "aal1" });
   for (const [name, path, marker] of [["nomfa_infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["nomfa_integrations", "/dashboard/integrations", "โมเดลหลัก"]]) {
     await go(path);
     checks[name + "_enters"] = await waitText(marker);
-    checks[name + "_notice_not_wall"] = await js("const t = document.body.innerText; return t.includes('ยังไม่ได้เปิดใช้ MFA') && !t.includes('ต้องยืนยัน MFA ก่อนเข้าใช้')");
+    checks[name + "_notice_not_wall"] = await js("const t = document.body.innerText; return !t.includes('ยังไม่ได้เปิดใช้ MFA') && !t.includes('ดูได้อย่างเดียว') && !t.includes('ต้องยืนยัน MFA ก่อนเข้าใช้')");
     checks[name + "_no_redirect_to_setup"] = await js("return location.pathname.startsWith('/dashboard') && !location.pathname.startsWith('/dashboard/account')");
   }
   await shot("no-mfa-notice");

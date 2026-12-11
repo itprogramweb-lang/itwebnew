@@ -25,16 +25,17 @@ export function rateLimited(key: string, limit: number) {
 export type AdminActor = { id: string; email: string; role: "super_admin"; aal: "aal1" | "aal2" };
 
 type Gate =
-  | { error: NextResponse; actor?: undefined; fresh?: undefined }
-  | { error?: undefined; actor: AdminActor; fresh: boolean };
+  | { error: NextResponse; actor?: undefined; fresh?: undefined; enrolled?: undefined }
+  | { error?: undefined; actor: AdminActor; fresh: boolean; enrolled: boolean };
 
 /**
  * Login → active Super Admin → token subject matches → MFA.
- * MFA enrollment is optional by default: an account without a TOTP factor may read (aal1). An enrolled account must
- * always present aal2, `MFA_ENROLLMENT_POLICY=required` demands aal2 from everyone, and every state-changing
- * request (`write`) needs aal2 whatever the policy.
+ * MFA enrollment is optional by default (enforcement suspended): an account without a TOTP factor works normally under
+ * its role (read and write, aal1). An enrolled account must always present aal2, and `MFA_ENROLLMENT_POLICY=required`
+ * demands aal2 from everyone. Secrets and critical commands are not decided here: each route marks them `fresh` and
+ * calls `stepUpDenied`, which needs a TOTP verified in the last 15 minutes whatever the policy.
  */
-export async function authorizeSuperAdmin(request: NextRequest, write = false): Promise<Gate> {
+export async function authorizeSuperAdmin(request: NextRequest, _write = false): Promise<Gate> {
   const header = request.headers.get("authorization") ?? "";
   if (!header.toLowerCase().startsWith("bearer ")) {
     return { error: adminJson({ error: "unauthorized", message: "กรุณาเข้าสู่ระบบ" }, 401) };
@@ -56,18 +57,28 @@ export async function authorizeSuperAdmin(request: NextRequest, write = false): 
     return { error: adminJson({ error: "unauthorized", message: "session ไม่ถูกต้อง" }, 401) };
   }
   const strong = hasAal2(claims);
-  if (!strong && (write || mustVerifyToLook(mfaEnrollmentPolicy(), session.mfaEnrolled))) {
+  if (!strong && mustVerifyToLook(mfaEnrollmentPolicy(), session.mfaEnrolled)) {
     return {
       error: adminJson({
         error: "mfa_required",
-        message: mustVerifyToLook(mfaEnrollmentPolicy(), session.mfaEnrolled) ? "ต้องยืนยัน MFA (TOTP) ก่อนใช้งาน" : "การสั่งงานต้องเปิดใช้ MFA ก่อน (ตั้งค่าที่หน้าบัญชีของฉัน)",
+        message: "ต้องยืนยัน MFA (TOTP) ก่อนใช้งาน",
       }, 403),
     };
   }
   return {
     actor: { id: profile.id, email: profile.email ?? "", role: "super_admin", aal: strong ? "aal2" : "aal1" },
     fresh: isFreshTotp(claims, Math.floor(Date.now() / 1000)),
+    enrolled: session.mfaEnrolled,
   };
+}
+
+/** Answer for a secret/critical operation without a fresh TOTP. An account that never enrolled cannot step up on the
+ * web; it must enroll or use the authorized host channel. Nothing is allowed through unverified. */
+export function stepUpDenied(gate: { fresh: boolean; enrolled: boolean }): NextResponse | null {
+  if (gate.fresh) return null;
+  return gate.enrolled
+    ? adminJson({ error: "mfa_stale", message: "คำสั่งนี้ต้องยืนยัน TOTP ใหม่ภายใน 15 นาที" }, 403)
+    : adminJson({ error: "mfa_not_enrolled", message: "คำสั่งสำคัญและการจัดการข้อมูลลับต้องยืนยันตัวตนซ้ำด้วย MFA — เปิดใช้ MFA ที่หน้าบัญชีของฉัน หรือใช้ช่องทางผู้ดูแลบนเซิร์ฟเวอร์ (itweb-config)" }, 403);
 }
 
 export type ActionBody = { args: unknown; confirmed: boolean };

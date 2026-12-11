@@ -63,21 +63,36 @@ await withApp(true, async (backend) => {
       assert.match(ok.headers.get("cache-control"), /no-store/);
     }
   });
-  await check("MFA is not forced: a Super Admin without MFA can look but not change; one with MFA must still verify", async () => {
-    for (const op of reads) {
-      const ok = await read(op, { who: "fresh", aal: "aal1" });
-      assert.equal(ok.status, 200, `${op} ${JSON.stringify(ok.json)}`);
-    }
-    assert.equal((await call("/api/admin/developer/status", { who: "fresh", aal: "aal1" })).status, 200);
-    assert.equal((await call("/api/admin/infrastructure/overview", { who: "fresh", aal: "aal1" })).status !== 403, true);
-    for (const [path, args] of [["integrations/settings.save", { key: "ai", value: {} }], ["integrations/credential.add", {}], ["integrations/job.run", {}], ["infrastructure/settings.set", {}], ["infrastructure/deploy.rollback", {}], ["notifications/prefs.set", { prefs: {} }]]) {
-      const r = await call(`/api/admin/${path}`, { who: "fresh", aal: "aal1", body: { args, confirmed: true } });
+  await check("Optional policy: an admin without MFA works under RBAC, in reads AND writes; secrets and critical commands still need a verified TOTP", async () => {
+    const fresh = { who: "fresh", aal: "aal1" };
+    for (const op of reads) assert.equal((await read(op, fresh)).status, 200, op);
+    assert.equal((await call("/api/admin/developer/status", fresh)).status, 200);
+    // an ordinary write is allowed, really executed, and audited with the actor
+    const saved = await act("prompt.save", { instructions: "- กติกาสังเคราะห์สำหรับทดสอบเท่านั้น ยาวพอ", note: "no-mfa" }, fresh);
+    assert.equal(saved.status, 200, JSON.stringify(saved.json));
+    const last = (await read("history", { who: "super" })).json.data.items[0];
+    assert.equal(last.action, "prompt.save");
+    // secrets and critical commands: refused, with the way forward, never executed
+    for (const [path, args] of [["integrations/settings.save", { key: "ai", value: {} }], ["integrations/credential.add", { label: "x", secret: "y" }], ["integrations/job.run", {}], ["infrastructure/settings.set", {}], ["infrastructure/deploy.rollback", {}], ["infrastructure/backup.run", {}]]) {
+      const r = await call(`/api/admin/${path}`, { ...fresh, body: { args, confirmed: true } });
       assert.equal(r.status, 403, path);
-      assert.equal(r.json.error, "mfa_required", path);
+      assert.equal(r.json.error, "mfa_not_enrolled", path);
+      assert.match(r.json.message, /itweb-config/);
     }
+    assert.equal((await read("credentials", { who: "super" })).json.data.items?.length ?? 0, 0, "refused credential.add stored nothing");
+    // ordinary notification change is not blocked by MFA (the notifier itself is absent here, so 503 and not 403)
+    const n = await call("/api/admin/notifications/prefs.set", { ...fresh, body: { args: { prefs: {} }, confirmed: true } });
+    assert.notEqual(n.status, 403, JSON.stringify(n.json));
+    const ack = await call("/api/admin/infrastructure/incident.ack", { ...fresh, body: { args: {}, confirmed: true } });
+    assert.notEqual(ack.status, 403, "an ordinary infrastructure action passes the gate (the broker is absent here: 503)");
+    // RBAC, authentication and an enrolled account are unchanged
     assert.equal((await read("overview", { who: "staff", aal: "aal1" })).status, 403);
-    assert.equal((await read("overview", { who: "super", aal: "aal1" })).json.error, "mfa_required");
-    assert.equal((await act("settings.save", { key: "ai", value: { freeOnly: false } }, { who: "super", aal: "aal1" })).json.error, "mfa_required");
+    assert.equal((await read("overview", { who: "staff", aal: "aal2" })).status, 403);
+    assert.equal((await act("prompt.save", { instructions: "- x กติกาสังเคราะห์สำหรับทดสอบ ยาวพอ" }, { who: "staff", aal: "aal2" })).status, 403);
+    assert.equal((await read("overview", {})).status, 401);
+    assert.equal((await read("overview", { who: "super", aal: "aal1" })).json.error, "mfa_required", "enrolled but unverified");
+    assert.equal((await act("prompt.save", { instructions: "- กติกาสังเคราะห์สำหรับทดสอบ ยาวพอ" }, { who: "super", aal: "aal1" })).json.error, "mfa_required");
+    assert.equal((await act("settings.save", { key: "ai", value: {} }, { totpAgeSeconds: 3600 })).json.error, "mfa_stale", "enrolled and verified long ago: step-up");
   });
   await check("unknown and prototype operations are 404", async () => {
     for (const op of ["exec", "toString", "__proto__", "constructor"]) {
@@ -132,7 +147,7 @@ await withApp(true, async (backend) => {
   });
   await check("prompt versions: save, activate, return to built-in", async () => {
     assert.equal((await act("prompt.save", { instructions: "short" })).status, 400);
-    assert.equal((await act("prompt.save", { instructions: "- กติกาสังเคราะห์สำหรับทดสอบเท่านั้น ยาวพอ", note: "t" })).json.data.version, 1);
+    assert.equal((await act("prompt.save", { instructions: "- กติกาสังเคราะห์สำหรับทดสอบเท่านั้น ยาวพอ", note: "t" })).json.data.version >= 1, true);
     const id = (await read("prompts")).json.data.items[0].id;
     assert.equal((await act("prompt.activate", { id })).status, 200);
     assert.equal((await read("prompts")).json.data.items[0].status, "active");
@@ -199,18 +214,31 @@ await withApp(false, async () => {
 });
 
 
-// Required Enrollment switched back on by the host operator: everyone must verify, nobody is redirected in a loop.
+// Required Enrollment switched back on by the host operator (runtime config + service restart, no rebuild): everyone must
+// verify, for reads and writes; nobody is redirected in a loop; verified admins work exactly as before.
 await withApp(true, async () => {
-  await check("Required Enrollment: an account without MFA is refused until it enrolls; a verified one still works", async () => {
+  await check("Required policy: an account without MFA is refused everywhere until it enrolls; a verified one works", async () => {
     assert.equal((await (await fetch(APP + "/api/auth/mfa-policy")).json()).policy, "required");
-    const refused = await read("overview", { who: "fresh", aal: "aal1" });
-    assert.equal(refused.status, 403);
-    assert.equal(refused.json.error, "mfa_required");
+    for (const who of ["fresh", "super"]) {
+      const r = await read("overview", { who, aal: "aal1" });
+      assert.equal(r.status, 403); assert.equal(r.json.error, "mfa_required");
+      const w = await act("prompt.save", { instructions: "- กติกาสังเคราะห์สำหรับทดสอบ ยาวพอ" }, { who, aal: "aal1" });
+      assert.equal(w.json.error, "mfa_required", who);
+    }
     assert.equal((await read("overview", { who: "super" })).status, 200);
+    assert.equal((await act("prompt.save", { instructions: "- กติกาสังเคราะห์สำหรับทดสอบ ยาวพอ" })).status, 200);
     assert.equal((await read("overview", { who: "staff", aal: "aal1" })).status, 403);
     assert.equal((await read("overview", {})).status, 401);
   });
 }, { MFA_ENROLLMENT_POLICY: "required" });
+
+// Switching the policy needs only a restart of the same build: optional -> required -> optional.
+await withApp(true, async () => {
+  await check("Policy switch on the same build: Optional again after Required", async () => {
+    assert.equal((await (await fetch(APP + "/api/auth/mfa-policy")).json()).policy, "optional");
+    assert.equal((await act("prompt.save", { instructions: "- กติกาสังเคราะห์สำหรับทดสอบ ยาวพอ" }, { who: "fresh", aal: "aal1" })).status, 200);
+  });
+}, { MFA_ENROLLMENT_POLICY: "optional" });
 
 for (const [ok, name] of results) console.log(`${ok ? "PASS" : "FAIL"} ${name}`);
 const failed = results.filter(([ok]) => !ok).length;
