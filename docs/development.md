@@ -39,3 +39,12 @@ npm run preview -- <commit หรือ branch> --hours 2
 รัน revision นั้นใน sandbox ที่ไม่มีเครือข่าย ไม่เห็นโฟลเดอร์ผู้ใช้และค่าลับ จำกัด CPU/RAM/เวลา ใช้ข้อมูลสังเคราะห์
 เปิดได้ที่ `http://127.0.0.1:3200` ของเครื่องนั้น (จากเครื่องอื่นให้ทำ SSH tunnel พอร์ต 3200 และ 3201)
 มีได้ครั้งละหนึ่ง preview ต้องใช้ dependency ชุดเดียวกับ checkout ที่สั่งรัน และต้องมี `bwrap` กับ `systemd --user`
+
+## ตัวเปิดเครื่องมือสำหรับ Windows (`tools/windows/ITWEB-Tools.ps1`)
+ต้องมี OpenSSH Client ของ Windows
+```
+powershell -ExecutionPolicy Bypass -File .\tools\windows\ITWEB-Tools.ps1 -User <ผู้ใช้ SSH> -Server <ที่อยู่เซิร์ฟเวอร์> -SiteUrl <URL เว็บ>
+```
+เปิด SSH tunnel (ถามรหัสผ่านในหน้าต่าง ssh เอง ไม่เก็บรหัส ไม่ปิดการตรวจ host key) แล้วเปิด Supabase Studio, Operations Center,
+Cockpit, GitHub, เว็บไซต์ หรือ preview ถ้าพอร์ตถูกใช้อยู่จะไม่แย่งใช้ เพิ่ม `-DryRun` เพื่อดูคำสั่งโดยไม่เชื่อมต่อ
+Studio และ Operations Center ยังถามรหัสของระบบเอง Cockpit ใช้ใบรับรอง self-signed ให้ตรวจ fingerprint ก่อน trust
