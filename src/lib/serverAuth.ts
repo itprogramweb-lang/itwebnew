@@ -43,7 +43,8 @@ function getAnonEnv() {
   return { supabaseUrl, supabaseAnonKey };
 }
 
-export async function getAuthenticatedProfile(request: NextRequest): Promise<AdminProfile | null> {
+/** The profile plus whether the account has a verified TOTP factor (enrolled accounts must prove aal2). */
+export async function getAuthenticatedSession(request: NextRequest): Promise<{ profile: AdminProfile; mfaEnrolled: boolean } | null> {
   const token = getBearerToken(request);
   if (!token) return null;
 
@@ -73,11 +74,19 @@ export async function getAuthenticatedProfile(request: NextRequest): Promise<Adm
 
   if (!profile || !isProfileActive(profile)) return null;
 
+  const factors = (userData.user.factors ?? []) as { factor_type?: string; status?: string }[];
   return {
-    ...profile,
-    email: profile.email ?? userData.user.email ?? "",
-    role: normalizeRole(profile.role),
+    mfaEnrolled: factors.some((f) => f.factor_type === "totp" && f.status === "verified"),
+    profile: {
+      ...profile,
+      email: profile.email ?? userData.user.email ?? "",
+      role: normalizeRole(profile.role),
+    },
   };
+}
+
+export async function getAuthenticatedProfile(request: NextRequest): Promise<AdminProfile | null> {
+  return (await getAuthenticatedSession(request))?.profile ?? null;
 }
 
 export async function getAuthenticatedProfileWithPermissions(

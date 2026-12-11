@@ -14,7 +14,7 @@ const check = async (name, fn) => {
   try { await fn(); results.push([true, name]); } catch (e) { results.push([false, `${name}: ${e.message}`]); }
 };
 
-async function withApp(installed, run) {
+async function withApp(installed, run, extraEnv = {}) {
   const backend = await startFakeBackend({ port: BACKEND_PORT, installed });
   const app = spawn("./node_modules/.bin/next", ["start", "-H", "127.0.0.1", "-p", String(APP_PORT)], {
     env: {
@@ -24,6 +24,7 @@ async function withApp(installed, run) {
       INTEGRATION_VAULT_KEY: randomBytes(32).toString("base64"), LINE_MESSAGING_CHANNEL_SECRET: SECRET,
       ITWEB_INFRA_BROKER_SOCKET: "/nonexistent/broker.sock",
       ITWEB_NOTIFY_SOCKET: "/nonexistent/notify.sock",
+      ...extraEnv,
     },
     stdio: "ignore",
   });
@@ -61,6 +62,22 @@ await withApp(true, async (backend) => {
       assert.equal(ok.status, 200, `${op} ${JSON.stringify(ok.json)}`);
       assert.match(ok.headers.get("cache-control"), /no-store/);
     }
+  });
+  await check("MFA is not forced: a Super Admin without MFA can look but not change; one with MFA must still verify", async () => {
+    for (const op of reads) {
+      const ok = await read(op, { who: "fresh", aal: "aal1" });
+      assert.equal(ok.status, 200, `${op} ${JSON.stringify(ok.json)}`);
+    }
+    assert.equal((await call("/api/admin/developer/status", { who: "fresh", aal: "aal1" })).status, 200);
+    assert.equal((await call("/api/admin/infrastructure/overview", { who: "fresh", aal: "aal1" })).status !== 403, true);
+    for (const [path, args] of [["integrations/settings.save", { key: "ai", value: {} }], ["integrations/credential.add", {}], ["integrations/job.run", {}], ["infrastructure/settings.set", {}], ["infrastructure/deploy.rollback", {}], ["notifications/prefs.set", { prefs: {} }]]) {
+      const r = await call(`/api/admin/${path}`, { who: "fresh", aal: "aal1", body: { args, confirmed: true } });
+      assert.equal(r.status, 403, path);
+      assert.equal(r.json.error, "mfa_required", path);
+    }
+    assert.equal((await read("overview", { who: "staff", aal: "aal1" })).status, 403);
+    assert.equal((await read("overview", { who: "super", aal: "aal1" })).json.error, "mfa_required");
+    assert.equal((await act("settings.save", { key: "ai", value: { freeOnly: false } }, { who: "super", aal: "aal1" })).json.error, "mfa_required");
   });
   await check("unknown and prototype operations are 404", async () => {
     for (const op of ["exec", "toString", "__proto__", "constructor"]) {
@@ -180,6 +197,20 @@ await withApp(false, async () => {
     assert.equal(w.json.error, "not_installed");
   });
 });
+
+
+// Required Enrollment switched back on by the host operator: everyone must verify, nobody is redirected in a loop.
+await withApp(true, async () => {
+  await check("Required Enrollment: an account without MFA is refused until it enrolls; a verified one still works", async () => {
+    assert.equal((await (await fetch(APP + "/api/auth/mfa-policy")).json()).policy, "required");
+    const refused = await read("overview", { who: "fresh", aal: "aal1" });
+    assert.equal(refused.status, 403);
+    assert.equal(refused.json.error, "mfa_required");
+    assert.equal((await read("overview", { who: "super" })).status, 200);
+    assert.equal((await read("overview", { who: "staff", aal: "aal1" })).status, 403);
+    assert.equal((await read("overview", {})).status, 401);
+  });
+}, { MFA_ENROLLMENT_POLICY: "required" });
 
 for (const [ok, name] of results) console.log(`${ok ? "PASS" : "FAIL"} ${name}`);
 const failed = results.filter(([ok]) => !ok).length;

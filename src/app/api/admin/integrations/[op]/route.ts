@@ -31,7 +31,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { op } = await params;
   const action = getAction(op);
   if (!action) return adminJson({ error: "not_found", message: "ไม่รองรับคำสั่งนี้" }, 404);
-  const gate = await authorizeSuperAdmin(request);
+  const gate = await authorizeSuperAdmin(request, true);
   if (gate.error) return gate.error;
   if (rateLimited(`ia:${gate.actor.id}`, 20)) return adminJson({ error: "rate_limited", message: "สั่งงานถี่เกินไป" }, 429);
   const read = await readActionBody(request, 32_768);

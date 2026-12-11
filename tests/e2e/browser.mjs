@@ -24,7 +24,32 @@ const component = (key, status = "healthy", detail = "") => ({ key, label: key, 
 const overview = { components: ["website", "certificate", "postgres", "supabase", "replication", "secondary", "storage_sync", "offhost_backup", "deployment"].map((k) => component(k)).concat(component("backup", "stale", "สังเคราะห์")), latest: { app_ms: 120, cpu: 12, mem: 30, disk: 40 }, topology: { nodes: [], edges: [] } };
 const points = Array.from({ length: 60 }, (_, i) => ({ t: nowS - (59 - i) * 60, cpu: 10 + (i % 7), mem: 40, swap: 0, disk: 31, inode: 8, dr: 2000 * i, dw: 9000, rx: 50000, tx: 20000, neterr: 0, app_ms: 100 + i, app_ok: true }));
 const check = { domain: "www.dept.synthetic.test", records: { A: ["192.0.2.10"], AAAA: [], CNAME: [], CAA: [] }, servedByVercel: false, warning: null, expected: [{ type: "A", value: "192.0.2.10" }], checks: { aMatchesEndpoint: true, noUnexpectedAAAA: true, caaAllowsLetsEncrypt: true }, status: "healthy", message: "DNS ถูกต้อง", checkedAt: new Date().toISOString(), tls: { ok: false, error: "synthetic" }, instructions: { ready: true, text: "คำขอ DNS สังเคราะห์" }, compatibility: [{ item: "LINE Login callback", current: "ภายนอก", ready: null, action: "เพิ่ม callback" }] };
-const FIXTURES = {
+
+// Deployment Monitor fixtures: the shape of the real broker's `deployment` / `deploy.logs` answers for the failed
+// PR #11 release (synthetic hashes), so the page is checked against the case that matters.
+const sha = (c) => c.repeat(40);
+const stageKeys = [["pr", "Pull Request"], ["merge", "Merge เข้า candidate"], ["ci", "GitHub CI"], ["approval", "อนุมัติ release"], ["attestation", "Attestation (Sigstore)"], ["detect", "Controller ตรวจพบ release"], ["download", "ดาวน์โหลด artifact"], ["integrity", "ตรวจความถูกต้อง artifact"], ["stage_prep", "เตรียม staging แยกขาด"], ["deps", "ติดตั้ง dependency"], ["build", "Next.js build"], ["stage_tests", "ทดสอบใน staging"], ["stage_health", "ตรวจสุขภาพใน staging"], ["activate", "สลับ release บน PRIMARY"], ["health", "ตรวจสุขภาพ production"], ["secondary", "Sync ไป SECONDARY"], ["done", "Deploy เสร็จ"]];
+const failState = (i) => (i < 10 ? "success" : i === 10 ? "failed" : i === 16 ? "failed" : "skipped");
+const iso = (ms) => new Date(Date.now() + ms).toISOString();
+const deployFixture = {
+  repository: "synthetic/site", branch: "candidate", resultTh: "deploy ไม่สำเร็จ", enabled: true,
+  status: { candidate_head: sha("c"), deployed_commit: sha("a"), result: "rejected: stage_next_build_failed", checkedAt: iso(-60_000) },
+  timer: null, activeWorkingDirectory: "/synthetic/app", releases: [], journal: [], history: [], reports: [], stageEvidence: [], gates: null, github: {}, rollback: { active: null, targets: [] },
+  now: iso(0), running: false, enabled: true, current: { startedAt: iso(-170_000), finishedAt: iso(-2_000), seconds: 168 },
+  stages: stageKeys.map(([key, label], i) => ({ key, label, state: failState(i), detail: key === "pr" ? "#11" : "", startedAt: null, finishedAt: null })),
+  diagnosis: { step: "build", category: "next_build_failed", labelTh: "Next.js build ล้มใน staging", detail: { category: "module_not_found", labelTh: "หา module/ไฟล์ไม่เจอ (มักเป็นไฟล์นอก release artifact)" }, reason: "stage_next_build_failed", excerpt: "Failed to compile. ./src/x.ts Module not found: Can't resolve '../../supabase/migrations.json'", nextSteps: ["ดูบรรทัดข้อผิดพลาดด้านล่าง"], at: iso(-2_000), productionStillOn: sha("a"), rollback: "ไม่ต้อง rollback: ยังไม่ได้สลับ release" },
+  timers: [{ timer: "itweb-deploy-controller.timer", label: "Deploy อัตโนมัติ", enabled: true, active: true, next: iso(125_000), last: iso(-175_000), lastResult: "success", running: false }, { timer: "itweb-github-watch.timer", label: "ตรวจสถานะ GitHub", enabled: false, active: false, next: null, last: null, lastResult: null, running: false }],
+  pullRequest: 11, commitMessage: "Merge pull request #11 from synthetic/branch", workflow: { runId: 26, number: 26, event: "push", approvals: [{ state: "approved", user: "owner-synthetic" }] },
+  comparison: { candidate: sha("c"), production: sha("a"), previousProduction: null, state: "deployment_failed", primaryBuildId: "itweb-synthetic", secondary: { status: "ok", buildIdMatches: true, at: iso(-600_000) }, compareUrl: `https://github.com/synthetic/site/compare/${"a".repeat(12)}...${"c".repeat(12)}`, releaseMismatch: false },
+  lastSuccess: { at: iso(-3_600_000) }, lastFailure: { at: iso(-2_000), result: "stage_next_build_failed" },
+};
+const deployLogs = { unit: "controller", count: 3, limit: 500, sanitized: true, observedAt: iso(0), lines: [
+  { at: iso(-170_000), severity: "info", phase: "deploy", text: "deploy_start commit c" },
+  { at: iso(-5_000), severity: "error", phase: "build", text: "Failed to compile. Module not found token=[ซ่อน]" },
+  { at: iso(-2_000), severity: "warn", phase: "other", text: "deploy_rejected stage_next_build_failed" }] };
+ const FIXTURES = {
+  deployment: deployFixture,
+  "deploy.logs": deployLogs,
   overview,
   history: { points, intervalSeconds: 60, collectingSince: new Date(Date.now() - 3600_000).toISOString() },
   performance: { processes: { byCpu: [{ name: "node", cpu: 12.5, rss: 3e8, count: 2 }], byMemory: [{ name: "postgres", cpu: 1, rss: 5e8, count: 9 }] }, containers: [{ name: "synthetic-db-1", cpu: "0.5%", memory: "200MiB / 30GiB" }], capacity: { disk: null, inode: null }, note: "ข้อมูลสังเคราะห์" },
@@ -74,9 +99,9 @@ try {
   const size = (width, height) => wd("POST", S + "/window/rect", { width, height, x: 0, y: 0 });
   const shot = async (name) => { await sleep(1200); writeFileSync(join(SHOTS, name + ".png"), Buffer.from(await wd("GET", S + "/screenshot"), "base64")); };
   const overflow = () => js("return document.documentElement.scrollWidth - window.innerWidth");
-  const login = async (who) => {
+  const login = async (who, tokenOptions = {}) => {
     const user = userObject(USERS[who]);
-    const value = "base64-" + Buffer.from(JSON.stringify({ access_token: token(who), refresh_token: "synthetic", expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, token_type: "bearer", user })).toString("base64url");
+    const value = "base64-" + Buffer.from(JSON.stringify({ access_token: token(who, tokenOptions), refresh_token: "synthetic", expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, token_type: "bearer", user })).toString("base64url");
     // Set the cookie from a script-free response so a running page cannot rewrite the previous session.
     await go("/api/e2e-blank");
     await wd("DELETE", S + "/cookie");
@@ -116,6 +141,24 @@ try {
     await audit(name);
     await shot(`desktop-${name}`);
   }
+  // Deployment Monitor inside the Deployment Center.
+  await go("/dashboard/infrastructure/deploy");
+  checks.monitor_loads = await waitText("Deployment Monitor");
+  checks.monitor_17_steps = await js("return document.querySelectorAll('[data-testid=deploy-monitor] ol[aria-label] li').length === 17");
+  checks.monitor_failed_step_is_build = await js("const li=[...document.querySelectorAll('ol[aria-label] li')]; return li[10].dataset.state==='failed' && li[11].dataset.state==='skipped' && li[0].dataset.state==='success'");
+  checks.monitor_diagnosis = await waitText("หา module/ไฟล์ไม่เจอ");
+  checks.monitor_countdown_real = await js("return /นาที \\d\\d วินาที/.test(document.body.innerText) && !document.body.innerText.includes('ถึงเวลาแล้ว')");
+  checks.monitor_disabled_timer_honest = await js("return document.body.innerText.includes('ปิดอยู่')");
+  checks.monitor_compare_link = await js("return !!document.querySelector('a[href*=\"/compare/\"]')");
+  checks.monitor_logs_shown = await waitText("deploy_rejected stage_next_build_failed");
+  checks.monitor_log_error_marked = await js("return !!document.querySelector('[data-severity=error]')");
+  checks.monitor_no_fake_percent = await js("return !/\\b\\d{1,3}\\s?%/.test(document.querySelector('[data-testid=deploy-monitor] ol[aria-label]').innerText)");
+  checks.monitor_overflow_px = await overflow();
+  await sleep(600);
+  await audit("deploy_monitor");
+  await shot("desktop-deploy-monitor");
+  await go("/dashboard/infrastructure/domains");
+  await waitText("โดเมน");
   // Wizard: type a domain, run the check, open the preview.
   await js("const i = document.querySelector('[aria-label=\"ชื่อโดเมน\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'www.dept.synthetic.test'); i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit()");
   await waitText("DNS ถูกต้อง");
@@ -178,9 +221,10 @@ try {
   await shot("desktop-dark-providers");
   await js("localStorage.setItem('itweb-infra-prefs-v1', JSON.stringify({theme:'light'}))");
 
+  overviewEnabled = true; // the monitor fixtures must answer on the small screens too
   for (const [device, width, height] of [["tablet", 820, 1100], ["mobile", 390, 844]]) {
     await size(width, height);
-    for (const [name, path, marker] of [["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"]]) {
+    for (const [name, path, marker] of [["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["deploy_monitor", "/dashboard/infrastructure/deploy", "Deployment Monitor"]]) {
       await go(path);
       checks[`${device}_${name}_loads`] = await waitText(marker);
       checks[`${device}_${name}_overflow_px`] = await overflow();
@@ -217,6 +261,18 @@ try {
   bidi.close();
 
   await size(1440, 950);
+  // MFA is not forced: an account without a TOTP factor is let in (read-only notice); one with a factor must verify.
+  await login("fresh", { aal: "aal1" });
+  for (const [name, path, marker] of [["nomfa_infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["nomfa_integrations", "/dashboard/integrations", "โมเดลหลัก"]]) {
+    await go(path);
+    checks[name + "_enters"] = await waitText(marker);
+    checks[name + "_notice_not_wall"] = await js("const t = document.body.innerText; return t.includes('ยังไม่ได้เปิดใช้ MFA') && !t.includes('ต้องยืนยัน MFA ก่อนเข้าใช้')");
+    checks[name + "_no_redirect_to_setup"] = await js("return location.pathname.startsWith('/dashboard') && !location.pathname.startsWith('/dashboard/account')");
+  }
+  await shot("no-mfa-notice");
+  await login("super", { aal: "aal1" });
+  await go("/dashboard/integrations");
+  checks.enrolled_unverified_still_blocked = await waitText("ต้องยืนยัน MFA ก่อนเข้าใช้");
   await login("staff");
   await go("/dashboard/integrations");
   checks.non_super_admin_blocked = await waitText("คุณไม่มีสิทธิ์เข้าถึงหน้านี้");

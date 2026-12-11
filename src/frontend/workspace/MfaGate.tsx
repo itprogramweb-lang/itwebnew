@@ -5,6 +5,20 @@ import { KeyRound, Loader2, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "@/frontend/infrastructure/infra.module.css";
 import { verifyTotp, type MfaState } from "@/frontend/infrastructure/client";
+import { Notice } from "@/frontend/infrastructure/ui";
+
+/** MFA is not forced: only an account that has a TOTP factor must verify it (aal2) before entering. */
+export const mfaBlocks = (mfa: MfaState) => (mfa.hasFactor || mfa.policy === "required") && mfa.aal !== "aal2";
+
+/** Shown instead of a wall to an account that has not enabled MFA: it can look, not change. */
+export function MfaOptionalNotice({ mfa }: { mfa: MfaState }) {
+  if (mfa.hasFactor || mfa.policy === "required") return null;
+  return (
+    <div className="mb-4"><Notice tone="info" title="ยังไม่ได้เปิดใช้ MFA">
+      ดูข้อมูลได้ตามสิทธิ์ แต่การสั่งงานและการเปลี่ยนค่าต้องเปิด MFA ก่อน — <Link href="/dashboard/account" className="underline font-semibold">เปิดที่หน้าบัญชีของฉัน</Link>
+    </Notice></div>
+  );
+}
 
 export default function MfaGate({ title, mfa, onVerified }: { title: string; mfa: MfaState; onVerified: () => void }) {
   const [code, setCode] = useState("");
@@ -14,7 +28,7 @@ export default function MfaGate({ title, mfa, onVerified }: { title: string; mfa
     <div className={cn(s.card, "max-w-lg mx-auto mt-6 text-center")}>
       <div className="w-12 h-12 mx-auto rounded-2xl grid place-items-center mb-3" style={{ background: "var(--ic-accent-soft)", color: "var(--ic-accent-2)" }}><ShieldAlert className="w-6 h-6" /></div>
       <h2 className="font-bold">ต้องยืนยัน MFA ก่อนเข้าใช้</h2>
-      <p className={cn("text-sm mt-1 leading-relaxed", s.muted)}>{title}เปิดให้เฉพาะ Super Admin ที่ยืนยันตัวตนด้วย TOTP (MFA ระดับ aal2) ในเซสชันนี้</p>
+      <p className={cn("text-sm mt-1 leading-relaxed", s.muted)}>{title}เปิดให้ Super Admin และบัญชีนี้เปิดใช้ MFA ไว้แล้ว จึงต้องยืนยันรหัส TOTP ในเซสชันนี้</p>
       {mfa.hasFactor ? (
         <form className="mt-4 flex gap-2" onSubmit={async (e) => {
           e.preventDefault(); setBusy(true); setErr(null);

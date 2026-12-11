@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { adminJson, authorizeSuperAdmin, rateLimited } from "@/lib/admin/superAdminGate";
 import { environmentStatus } from "@/lib/developer/environment";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
-import manifest from "../../../../../../supabase/migrations.json";
+import manifest from "@/lib/developer/migrations.json";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

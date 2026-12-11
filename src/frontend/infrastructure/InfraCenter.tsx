@@ -5,7 +5,7 @@ import { Bell, Keyboard, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "./infra.module.css";
 import { readMfaState, type MfaState } from "./client";
-import MfaGate from "@/frontend/workspace/MfaGate";
+import MfaGate, { MfaOptionalNotice, mfaBlocks } from "@/frontend/workspace/MfaGate";
 import { DEFAULT_WIDGETS, InfraContext, useInfra, type ActionDef, type InfraCtx, type Prefs, type SectionId } from "./context";
 import { NAV_GROUPS, SECTIONS, sectionPath } from "./sections";
 import WorkspaceShell, { type PaletteItem } from "@/frontend/workspace/WorkspaceShell";
@@ -112,10 +112,10 @@ export default function InfraCenter({ section }: { section: SectionId }) {
 
   const body = mfa === null ? (
     <div className={cn("flex items-center justify-center gap-2 py-24 text-sm", s.muted)}><Loader2 className="w-4 h-4 animate-spin" />กำลังตรวจสอบสิทธิ์และ MFA...</div>
-  ) : mfa.aal !== "aal2" ? (
+  ) : mfaBlocks(mfa) ? (
     <MfaGate title="ศูนย์ควบคุมเซิร์ฟเวอร์" mfa={mfa} onVerified={() => readMfaState().then(setMfa)} />
   ) : (
-    <SectionBody section={section} />
+    <><MfaOptionalNotice mfa={mfa} /><SectionBody section={section} /></>
   );
 
   const groups: NavGroup[] = NAV_GROUPS.map((g) => ({
@@ -136,9 +136,9 @@ export default function InfraCenter({ section }: { section: SectionId }) {
     <InfraContext.Provider value={ctx}>
       <WorkspaceShell workspace="infrastructure" groups={groups} activeId={section} theme={prefs.theme} onTheme={(t) => setPrefs({ theme: t })} density={prefs.density} commands={commands}
         actions={<>
-          {mfa?.aal === "aal2" && <HeaderStatus />}
+          {mfa && !mfaBlocks(mfa) && <HeaderStatus />}
           <button type="button" className={cn(s.btn, s.iconBtn)} onClick={refresh} aria-label="รีเฟรชข้อมูล" title="รีเฟรช (R)"><RefreshCw className="w-4 h-4" /></button>
-          {mfa?.aal === "aal2" && <NotificationBell />}
+          {mfa && !mfaBlocks(mfa) && <NotificationBell />}
         </>}>
         <div className="px-4 lg:px-8 py-6">
           <p className={cn("text-sm mb-4", s.muted)}>{SECTIONS.find((x) => x.id === section)?.desc}</p>
