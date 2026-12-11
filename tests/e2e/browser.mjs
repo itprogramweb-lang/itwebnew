@@ -129,6 +129,13 @@ try {
     await audit(name);
   }
   overviewEnabled = false;
+  await go("/dashboard/integrations/webhooks");
+  await waitText("ตรวจลายเซ็น");
+  await audit("webhooks");
+  await go("/dashboard/integrations/usage");
+  await waitText("แยกตามโมเดล");
+  await audit("usage");
+  await shot("desktop-usage-errors");
   await go("/dashboard/integrations");
   await waitText("โมเดลหลัก");
   await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))");

@@ -35,6 +35,9 @@ export function ProvidersPage() {
             <div className="mt-4">
               <StatusPill status={test.ok ? "healthy" : "offline"} label={test.ok ? `ยืนยันตัวตนผ่าน · ${test.latencyMs} ms` : `ไม่ผ่าน (HTTP ${test.status || "เครือข่าย"})`} />
               {test.ok && <div className="mt-3 max-h-72 overflow-y-auto"><Table head={["โมเดล", "ชื่อ", "input สูงสุด", "output สูงสุด"]} empty="ผู้ให้บริการไม่ส่งรายการ" rows={test.models.map((m) => [<code key="n" className={s.mono}>{m.name}</code>, m.label, m.inputLimit ?? "—", m.outputLimit ?? "—"])} /></div>}
+              {test.ok && [d.settings.primaryModel ?? d.serverModel, d.settings.fallbackModel].filter((m): m is string => !!m && !test.models.some((x) => x.name === m)).map((m) => (
+                <div key={m} className="mt-2"><Notice tone="warn" title={`ไม่พบโมเดล ${m} ในรายการของผู้ให้บริการ`}>การเรียกด้วยโมเดลนี้อาจล้มเหลวและ LINE จะใช้แบบร่างจากข้อความที่กรอก ให้เลือกโมเดลจากรายการด้านบน</Notice></div>
+              ))}
               <p className={cn("text-xs mt-2", s.muted)}>รายการโมเดลมาจากผู้ให้บริการ ไม่ได้บอกว่าฟรีหรือไม่</p>
             </div>
           )}
@@ -151,6 +154,8 @@ function PromptEditor({ data, reload }: { data: Prompts; reload: () => void }) {
   const [draft, setDraft] = useState(active?.instructions ?? data.builtIn);
   const [note, setNote] = useState("");
   const [compare, setCompare] = useState<string>("active");
+  const [preview, setPreview] = useState<TestOutput | null>(null);
+  const [trying, setTrying] = useState(false);
   const base = compare === "builtin" || (compare === "active" && !active) ? data.builtIn : data.items.find((p) => p.id === compare)?.instructions ?? active?.instructions ?? data.builtIn;
   const baseLines = new Set(base.split("\n"));
   const draftLines = new Set(draft.split("\n"));
@@ -166,7 +171,15 @@ function PromptEditor({ data, reload }: { data: Prompts; reload: () => void }) {
           <input className={cn(s.input, "sm:!w-72")} placeholder="บันทึกย่อของรุ่นนี้" value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} aria-label="บันทึกย่อ" />
           <button type="button" className={cn(s.btn, s.btnPrimary)} disabled={!data.available} onClick={async () => { const r = await api<{ version: number }>("POST", "prompt.save", { instructions: draft, note }); if (r.ok) { toast(`บันทึกฉบับร่าง v${r.data.version}`); setNote(""); reload(); } else toast(r.message, false); }}>บันทึกเป็นรุ่นใหม่</button>
           <button type="button" className={s.btn} onClick={() => setDraft(data.builtIn)}>โหลดค่าติดตั้ง</button>
+          <button type="button" className={s.btn} disabled={trying} onClick={async () => {
+            setTrying(true);
+            const r = await api<TestOutput>("POST", "prompt.test", { ...SAMPLE, instructions: draft });
+            setTrying(false);
+            if (r.ok) setPreview(r.data); else toast(r.message, false);
+          }}>{trying && <Loader2 className="w-4 h-4 animate-spin" />}ลองฉบับนี้กับข่าวสมมติ</button>
         </div>
+        <p className={cn("text-xs mt-1", s.muted)}>การลองจะส่งกติกาและข่าวสมมติไปยังผู้ให้บริการ AI และนับในโควตา ไม่บันทึกและไม่เผยแพร่</p>
+        {preview && <div className="mt-3"><TestResult out={preview} /></div>}
       </Card>
       <Card title="เปรียบเทียบกับฉบับที่กำลังแก้" action={
         <select className={cn(s.select, "!w-48")} value={compare} onChange={(e) => setCompare(e.target.value)} aria-label="เทียบกับ">
@@ -198,10 +211,16 @@ function PromptEditor({ data, reload }: { data: Prompts; reload: () => void }) {
 
 type TestOutput = { source: string; model: string | null; fallbackReason: string | null; title: string; excerpt: string; content: string; warnings: string[] };
 
+const SAMPLE = { title: "ตัวอย่างทดสอบ: กิจกรรมอบรมสมมติ", content: "ข้อความสมมติสำหรับทดสอบระบบ ไม่ใช่ข่าวจริง สาขาจัดอบรมการเขียนเว็บเบื้องต้นให้นักศึกษา" };
+
+function TestResult({ out }: { out: TestOutput }) {
+  return <KV rows={[["ที่มา", out.source === "fallback" ? <StatusPill key="s" status="degraded" label={`ไม่ได้ใช้ AI: ${out.fallbackReason ?? "ไม่ทราบ"}`} /> : <StatusPill key="s" status="healthy" label={`AI · ${out.model}`} />], ["หัวข้อ", out.title], ["สรุป", out.excerpt], ["เนื้อหา", out.content], ["คำเตือน", out.warnings.join(" · ") || "—"]]} />;
+}
+
 export function TestPage() {
   const { toast } = useStudio();
-  const [title, setTitle] = useState("ตัวอย่างทดสอบ: กิจกรรมอบรมสมมติ");
-  const [content, setContent] = useState("ข้อความสมมติสำหรับทดสอบระบบ ไม่ใช่ข่าวจริง สาขาจัดอบรมการเขียนเว็บเบื้องต้นให้นักศึกษา");
+  const [title, setTitle] = useState(SAMPLE.title);
+  const [content, setContent] = useState(SAMPLE.content);
   const [out, setOut] = useState<TestOutput | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -216,7 +235,7 @@ export function TestPage() {
       </Card>
       {out && (
         <Card title="ผลลัพธ์">
-          <KV rows={[["ที่มา", out.source === "fallback" ? <StatusPill key="s" status="degraded" label={`ไม่ได้ใช้ AI: ${out.fallbackReason ?? "ไม่ทราบ"}`} /> : <StatusPill key="s" status="healthy" label={`AI · ${out.model}`} />], ["หัวข้อ", out.title], ["สรุป", out.excerpt], ["เนื้อหา", out.content], ["คำเตือน", out.warnings.join(" · ") || "—"]]} />
+          <TestResult out={out} />
         </Card>
       )}
     </>
@@ -257,6 +276,10 @@ export function UsagePage() {
                     {[...byDay].reverse().map(([k, v]) => <div key={k} className="flex flex-col items-center justify-end h-full min-w-8" title={`${k}: ${v} คำขอ`}><div className="w-5 rounded-t" style={{ height: `${(v / max) * 80}%`, background: "var(--ic-chart-1)" }} /><span className={cn("text-[10px] whitespace-nowrap", s.muted)}>{k}</span></div>)}
                   </div>
                 ) : <p className={cn("text-sm", s.muted)}>ยังไม่มีคำขอในช่วงนี้</p>}
+              </Card>
+              <Card title="ข้อผิดพลาดและการใช้โมเดลสำรองล่าสุด">
+                <Table head={["เวลา", "โมเดล", "ผล", "สาเหตุ"]} empty="ไม่มีข้อผิดพลาดหรือการสำรองในช่วงนี้"
+                  rows={d.rows.filter((r) => !r.ok || r.fallback).slice(0, 20).map((r) => [when(r.created_at), r.model, r.ok ? "สำเร็จด้วยโมเดลสำรอง" : "ล้มเหลว", r.reason ?? "—"])} />
               </Card>
               <Card title="แยกตามโมเดล">
                 <Table head={["โมเดล", "คำขอ", "ล้มเหลว", "ชน rate limit", "ใช้เป็นสำรอง"]} empty="ไม่มีข้อมูล"

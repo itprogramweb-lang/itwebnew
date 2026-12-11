@@ -109,6 +109,17 @@ export function JobsPage() {
 
 type Webhooks = { available: boolean; total: number | null; signatureConfigured: boolean; path: string; events: { id: string; user: string | null; eventType: string; messageType: string; at: string }[] };
 
+function WebhookTest() {
+  const { toast } = useStudio();
+  const run = async () => {
+    const r = await api<{ acceptsValid: boolean; rejectsForged: boolean }>("POST", "webhook.test");
+    if (!r.ok) return toast(r.message, false);
+    const ok = r.data.acceptsValid && r.data.rejectsForged;
+    toast(ok ? "ผ่าน: รับลายเซ็นถูกต้อง และปฏิเสธลายเซ็นปลอม" : `ไม่ผ่าน: รับของจริง ${r.data.acceptsValid ? "ได้" : "ไม่ได้"}, ปฏิเสธของปลอม ${r.data.rejectsForged ? "ได้" : "ไม่ได้"}`, ok);
+  };
+  return <button type="button" className={cn(s.btn, s.btnSm, "mt-3")} onClick={run}>ทดสอบการตรวจลายเซ็นภายในระบบ (ไม่ส่งอะไรออก)</button>;
+}
+
 export function WebhooksPage() {
   const read = useRead<Webhooks>("webhooks");
   return (
@@ -116,6 +127,7 @@ export function WebhooksPage() {
       <>
         <Card title="LINE Messaging webhook">
           <KV rows={[["เส้นทาง", <code key="p" className={s.mono}>{d.path}</code>], ["ตรวจลายเซ็น (HMAC-SHA256)", flag(d.signatureConfigured, "บังคับใช้", "ไม่มี secret — คำขอทั้งหมดถูกปฏิเสธ")], ["ป้องกัน event ซ้ำ", d.available ? "ทำงาน (บันทึก event id)" : "ไม่มีตาราง จึงไม่ได้กันซ้ำ"], ["event ที่รับไว้ทั้งหมด", d.total ?? "ไม่ทราบ"]]} />
+          <WebhookTest />
         </Card>
         <Card title="event ล่าสุด">
           <Table head={["เวลา", "ผู้ใช้ (ปิดบัง)", "ประเภท", "ข้อความ"]} empty="ยังไม่มี event" rows={d.events.map((e) => [when(e.at), e.user ?? "—", e.eventType ?? "—", e.messageType ?? "—"])} />

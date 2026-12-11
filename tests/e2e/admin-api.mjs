@@ -74,6 +74,23 @@ await withApp(true, async (backend) => {
     assert.equal((await act("settings.save", { key: "ai", value: {} }, { totpAgeSeconds: 3600 })).json.error, "mfa_stale");
     assert.equal((await act("settings.save", { key: "ai", value: {} }, { who: "staff" })).status, 403);
   });
+  await check("developer status: Super Admin only, booleans only, pending migrations visible", async () => {
+    const path = "/api/admin/developer/status";
+    assert.equal((await call(path, {})).status, 401);
+    assert.equal((await call(path, { who: "staff" })).status, 403);
+    assert.equal((await call(path, { who: "super", aal: "aal1" })).status, 403);
+    const res = await call(path, { who: "super" });
+    assert.equal(res.status, 200);
+    const text = JSON.stringify(res.json);
+    for (const secret of ["synthetic-service", SECRET]) assert.ok(!text.includes(secret), "value leaked");
+    assert.ok(res.json.data.environment.some((e) => e.name === "LINE_MESSAGING_CHANNEL_SECRET" && e.configured));
+    const state = Object.fromEntries(res.json.data.migrations.map((m) => [m.file, m.state]));
+    assert.equal(state["round50_integration_studio.sql"], "applied");
+    assert.equal(state["round51_learning_facilities.sql"], "missing");
+  });
+  await check("webhook self-test accepts a valid and rejects a forged signature", async () => {
+    assert.deepEqual((await act("webhook.test", {})).json.data, { acceptsValid: true, rejectsForged: true });
+  });
   await check("settings are validated, saved and audited", async () => {
     assert.equal((await act("settings.save", { key: "ai", value: { primaryModel: "../x" } })).status, 400);
     assert.equal((await act("settings.save", { key: "ai", value: { freeOnly: true } })).status, 200);

@@ -1,6 +1,8 @@
 import "server-only";
 
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
+import { POST as lineWebhook } from "@/app/api/line/webhook/route";
 import { getAiNewsEnabled, getGeminiModel } from "@/lib/ai/gemini";
 import { generateLineNewsAiDraft } from "@/lib/line/newsGeminiDraft";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
@@ -312,6 +314,20 @@ const ACTIONS: Record<string, Action> = {
         webhookActive: endpoint.ok ? endpoint.body?.active === true : null,
         secretConfigured: present("LINE_MESSAGING_CHANNEL_SECRET"),
       };
+    },
+  },
+  "webhook.test": {
+    fresh: false,
+    async run() {
+      // Calls our own handler in-process with an empty event list: nothing is stored, replied or sent.
+      const secret = process.env.LINE_MESSAGING_CHANNEL_SECRET;
+      if (!secret) throw new OpError("not_configured", "ยังไม่ได้ตั้งค่า channel secret", 409);
+      const body = JSON.stringify({ events: [] });
+      const call = async (signature: string) =>
+        (await lineWebhook(new NextRequest("http://localhost/api/line/webhook", { method: "POST", body, headers: { "x-line-signature": signature } }))).status;
+      const valid = await call(createHmac("sha256", secret).update(body).digest("base64"));
+      const forged = await call(createHmac("sha256", `${secret}-wrong`).update(body).digest("base64"));
+      return { acceptsValid: valid === 200, rejectsForged: forged === 401 };
     },
   },
   "line.release_claim": {

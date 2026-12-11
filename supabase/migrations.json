@@ -39,5 +39,34 @@
     "seed.sql",
     "round49_demo_student_works_competition.sql",
     "round_student_course_works_sample_data.sql"
-  ]
+  ],
+  "probes": {
+    "schema.sql": "profiles",
+    "round23_auth_roles.sql": "profiles.is_active",
+    "round27_contact_messages.sql": "contact_messages",
+    "round34_branding_settings.sql": "site_settings.brand_name",
+    "round34_5_logo_crop_editor.sql": "site_settings.logo_fit_mode",
+    "round35_news_rich_editor.sql": "news.slug",
+    "round36_student_work_slug.sql": "student_works.slug",
+    "round37_apply_program_staff_settings.sql": "site_settings.apply_hero_image_url",
+    "round38_design_tokens.sql": "site_settings.design_tokens",
+    "round38_5_news_editor_image_crop_bugfix.sql": "news.image_crop_settings",
+    "round38_7_navbar_layout_controls.sql": "site_settings.design_tokens",
+    "round38_8_logo_free_nav_dropdown_fix.sql": "site_settings.design_tokens",
+    "round39_page_settings_cms.sql": "page_settings",
+    "round40_navigation_items.sql": "navigation_items",
+    "round41_navigation_items_english.sql": "navigation_items.label_en",
+    "round41_user_permission_overrides.sql": "user_permission_overrides",
+    "round42_line_account_connections.sql": "user_line_connections",
+    "round43_line_news_drafts.sql": "line_news_drafts",
+    "round44_line_news_hardening.sql": "line_webhook_events",
+    "round45_student_works_rich_text.sql": "student_works.content_html",
+    "round46_teacher_works_detail_rich_text.sql": "teacher_works.content_html",
+    "round47_complaint_attachment_urls.sql": "complaints.attachment_urls",
+    "round50_integration_studio.sql": "integration_settings",
+    "round51_learning_facilities.sql": "learning_facilities",
+    "round_student_courses_management.sql": "courses",
+    "round_student_works_structure.sql": "student_works.work_type",
+    "round_teacher_works_pdf_fields.sql": "teacher_works.pdf_url"
+  }
 }
