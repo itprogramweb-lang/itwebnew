@@ -1,0 +1,237 @@
+// Browser acceptance for the two workspaces against the synthetic backend (Firefox + geckodriver).
+// node tests/e2e/browser.mjs <screenshot-dir>   (after the same build as admin-api.mjs)
+import { spawn } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import net from "node:net";
+import { join } from "node:path";
+import { startFakeBackend, token, USERS, userObject } from "./fake-backend.mjs";
+
+const SHOTS = process.argv[2];
+if (!SHOTS) throw new Error("usage: browser.mjs <screenshot-dir>");
+mkdirSync(SHOTS, { recursive: true });
+const APP = "http://127.0.0.1:18998";
+const WD = "http://127.0.0.1:18997";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const checks = {};
+
+const backend = await startFakeBackend({ port: 18999 });
+// Synthetic infrastructure broker: only the overview read, with one failing component.
+let overviewEnabled = false; // only for the diagnostics pages; elsewhere the broker is "unavailable"
+// Synthetic broker answers, keyed by operation, in the shapes the real broker returns.
+const nowS = Math.floor(Date.now() / 1000);
+const component = (key, status = "healthy", detail = "") => ({ key, label: key, status, detail, ageSeconds: 5 });
+const overview = { components: ["website", "certificate", "postgres", "supabase", "replication", "secondary", "storage_sync", "offhost_backup", "deployment"].map((k) => component(k)).concat(component("backup", "stale", "สังเคราะห์")), latest: { app_ms: 120, cpu: 12, mem: 30, disk: 40 }, topology: { nodes: [], edges: [] } };
+const points = Array.from({ length: 60 }, (_, i) => ({ t: nowS - (59 - i) * 60, cpu: 10 + (i % 7), mem: 40, swap: 0, disk: 31, inode: 8, dr: 2000 * i, dw: 9000, rx: 50000, tx: 20000, neterr: 0, app_ms: 100 + i, app_ok: true }));
+const check = { domain: "www.dept.synthetic.test", records: { A: ["192.0.2.10"], AAAA: [], CNAME: [], CAA: [] }, servedByVercel: false, warning: null, expected: [{ type: "A", value: "192.0.2.10" }], checks: { aMatchesEndpoint: true, noUnexpectedAAAA: true, caaAllowsLetsEncrypt: true }, status: "healthy", message: "DNS ถูกต้อง", checkedAt: new Date().toISOString(), tls: { ok: false, error: "synthetic" }, instructions: { ready: true, text: "คำขอ DNS สังเคราะห์" }, compatibility: [{ item: "LINE Login callback", current: "ภายนอก", ready: null, action: "เพิ่ม callback" }] };
+const FIXTURES = {
+  overview,
+  history: { points, intervalSeconds: 60, collectingSince: new Date(Date.now() - 3600_000).toISOString() },
+  performance: { processes: { byCpu: [{ name: "node", cpu: 12.5, rss: 3e8, count: 2 }], byMemory: [{ name: "postgres", cpu: 1, rss: 5e8, count: 9 }] }, containers: [{ name: "synthetic-db-1", cpu: "0.5%", memory: "200MiB / 30GiB" }], capacity: { disk: null, inode: null }, note: "ข้อมูลสังเคราะห์" },
+  maintenance: { checklist: [{ key: "a", title: "สำรองข้อมูลได้หลังรีบูต", state: "attention", detail: "ยังไม่ติดตั้ง" }, { key: "b", title: "Configuration drift", state: "unknown", detail: "ยังไม่ได้ติดตั้ง" }], window: null, active: false, history: [] },
+  guard: { installed: true, stale: false, generatedAt: nowS, watched: { files: 12, ports: 4, unreadable: [] }, ssh: { failed: 25, accepted: [{ user: "synthetic", from: "192.0.x.x", method: "publickey" }] }, firewall: { blocked: 3 }, healing: { enabled: false, last: null }, findings: [{ id: "ssh:bruteforce:x", category: "ssh", severity: "high", title: "พบการเดารหัส SSH", detail: "สังเคราะห์", firstSeen: nowS }] },
+  security: { fail2ban: { available: true, currentlyBanned: 0, totalFailed: 0, totalBanned: 0 }, listeners: { publicPorts: [443], loopbackCount: 3 }, mfa: [{ role: "super_admin", users: 1, totpVerified: 1 }], authEvents7d: [], authRecent: [], failedLogins24h: 0, updates: { pending: 1, security: 0 }, unattendedUpgrades: true, controls: null, certificate: { state: "available", remainingHours: 100, chainTrusted: true }, policy: {}, credentials: [], githubGates: null, brokerAudit: [] },
+  activity: { items: [{ at: new Date().toISOString(), source: "admin", server: "primary", severity: "info", title: "domain.add — ok", detail: "โดย super_admin@synthetic.invalid" }], total: 1, page: 1, pageSize: 50, pages: 1 },
+  domains: { current: [{ domain: "synthetic.invalid", role: "ใช้งานอยู่" }], certificate: { state: "available", issuer: "Synthetic CA", notBefore: new Date().toISOString(), expiresAt: new Date(Date.now() + 5e8).toISOString(), remainingHours: 130, ipSan: false, chainTrusted: true, listener: true, renewal: [], profile: "synthetic" }, managed: [], approvedSuffixes: ["synthetic.test"], approvedEndpoints: [{ ipv4: "192.0.2.10" }], certificateStaging: true, activationAvailable: true, blockedReason: null },
+  "domain.check": check,
+  "domain.preview": { domain: check.domain, nginx: "server { server_name www.dept.synthetic.test; }" },
+};
+const socketPath = join(tmpdir(), `itweb-e2e-broker-${process.pid}.sock`);
+const broker = net.createServer((conn) => conn.once("data", (line) => {
+  const { op } = JSON.parse(line);
+  conn.end(JSON.stringify(overviewEnabled && Object.hasOwn(FIXTURES, op)
+    ? { ok: true, data: FIXTURES[op] }
+    : { ok: false, error: "broker_unavailable", message: "ไม่มีในตัวจำลอง", status: 503 }));
+})).listen(socketPath);
+const app = spawn("./node_modules/.bin/next", ["start", "-H", "127.0.0.1", "-p", "18998"], {
+  env: { PATH: process.env.PATH, HOME: process.env.HOME, NODE_ENV: "production", NEXT_PUBLIC_SUPABASE_URL: backend.url, NEXT_PUBLIC_SUPABASE_ANON_KEY: "synthetic-anon", SUPABASE_SERVICE_ROLE_KEY: "synthetic-service", NEXT_PUBLIC_SITE_URL: "https://synthetic.invalid", ITWEB_INFRA_BROKER_SOCKET: socketPath },
+  stdio: "ignore",
+});
+// Snap Firefox can only use a profile directory under its own common folder.
+const home = join(homedir(), "snap/firefox/common", `itweb-e2e-${process.pid}`);
+mkdirSync(home, { recursive: true, mode: 0o700 });
+const driver = spawn("/snap/bin/geckodriver", ["--host", "127.0.0.1", "--port", "18997"], { env: { PATH: "/usr/bin:/bin:/snap/bin", HOME: homedir(), TMPDIR: home, MOZ_HEADLESS: "1" }, stdio: "ignore" });
+
+const wd = async (method, path, data) => {
+  const res = await fetch(WD + path, { method, body: data === undefined ? undefined : JSON.stringify(data), headers: { "Content-Type": "application/json" } });
+  const json = await res.json();
+  if (!res.ok) throw new Error(`webdriver ${path}: ${json.value?.message?.slice(0, 160)}`);
+  return json.value;
+};
+
+let session;
+try {
+  for (const url of [WD + "/status", APP + "/login"]) for (let i = 0; i < 60; i++) { try { await fetch(url); break; } catch { await sleep(500); } }
+  const created = await wd("POST", "/session", { capabilities: { alwaysMatch: { browserName: "firefox", webSocketUrl: true, "moz:firefoxOptions": { args: ["-headless"] } } } });
+  session = created.sessionId;
+  const S = `/session/${session}`;
+  const js = (script, ...args) => wd("POST", S + "/execute/sync", { script, args });
+  const go = (path) => wd("POST", S + "/url", { url: APP + path });
+  const waitText = async (text) => {
+    for (let i = 0; i < 60; i++) { if (((await js("return document.body?.innerText ?? ''")) || "").includes(text)) return true; await sleep(500); }
+    return false;
+  };
+  const size = (width, height) => wd("POST", S + "/window/rect", { width, height, x: 0, y: 0 });
+  const shot = async (name) => { await sleep(1200); writeFileSync(join(SHOTS, name + ".png"), Buffer.from(await wd("GET", S + "/screenshot"), "base64")); };
+  const overflow = () => js("return document.documentElement.scrollWidth - window.innerWidth");
+  const login = async (who) => {
+    const user = userObject(USERS[who]);
+    const value = "base64-" + Buffer.from(JSON.stringify({ access_token: token(who), refresh_token: "synthetic", expires_at: Math.floor(Date.now() / 1000) + 3600, expires_in: 3600, token_type: "bearer", user })).toString("base64url");
+    // Set the cookie from a script-free response so a running page cannot rewrite the previous session.
+    await go("/api/e2e-blank");
+    await wd("DELETE", S + "/cookie");
+    await wd("POST", S + "/cookie", { cookie: { name: "sb-127-auth-token", value, path: "/" } });
+  };
+
+  await size(1440, 950);
+  await login("super");
+  await go("/dashboard");
+  checks.dashboard_loads = await waitText("ศูนย์จัดการ AI และระบบเชื่อมต่อ");
+  const labels = await js("return [...document.querySelectorAll('aside nav a')].map(a => a.innerText.trim())");
+  checks.sidebar = labels;
+  checks.sidebar_original_order_plus_two = JSON.stringify(labels) === JSON.stringify(["ภาพรวม", "สไลด์หน้าแรก", "ข่าว/ประกาศ", "บุคลากร", "หลักสูตร", "รายวิชา", "อุปกรณ์และห้องปฏิบัติการ", "ผลงานนักศึกษา", "ผลงานอาจารย์", "ข้อร้องเรียน", "ผู้ใช้งาน", "จัดการหน้าเว็บ", "ปรับธีมเว็บไซต์", "ตั้งค่าเว็บไซต์", "ศูนย์ควบคุมเซิร์ฟเวอร์", "ศูนย์จัดการ AI และระบบเชื่อมต่อ"]);
+  await shot("legacy-dashboard-sidebar");
+
+  const pages = [["infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["providers", "/dashboard/integrations/providers", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["credentials", "/dashboard/integrations/credentials", "API key ใน Vault"], ["usage", "/dashboard/integrations/usage", "แยกตามโมเดล"]];
+  for (const [name, path, marker] of pages) {
+    await go(path);
+    checks[`${name}_loads`] = await waitText(marker);
+    checks[`${name}_no_legacy_sidebar`] = await js("return !document.body.innerText.includes('สไลด์หน้าแรก')");
+    checks[`${name}_overflow_px`] = await overflow();
+    await shot(`desktop-${name}`);
+  }
+  const axeSource = readFileSync("node_modules/axe-core/axe.min.js", "utf8");
+  const audit = async (name) => {
+    await js(axeSource);
+    const found = await wd("POST", S + "/execute/async", { script: "const done = arguments[0]; axe.run(document, { runOnly: ['wcag2a','wcag2aa'] }).then(r => done(r.violations.filter(v => ['serious','critical'].includes(v.impact)).flatMap(v => v.nodes.map(n => v.id + ' ' + (n.any[0]?.data?.contrastRatio ? n.any[0].data.fgColor + ' on ' + n.any[0].data.bgColor + ' = ' + n.any[0].data.contrastRatio : n.target.join(' '))))))", args: [] });
+    if (found.length) checks[`a11y_${name}`] = [...new Set(found)];
+    checks.a11y_pages_audited = (checks.a11y_pages_audited ?? 0) + 1;
+  };
+  overviewEnabled = true;
+  for (const [name, path, marker] of [["diagnostics", "/dashboard/infrastructure/diagnostics", "พบสัญญาณผิดปกติ"], ["developer", "/dashboard/infrastructure/developer", "ขั้นตอนทำงานประจำ"], ["performance", "/dashboard/infrastructure/performance", "แนวโน้มความจุ"], ["maintenance", "/dashboard/infrastructure/maintenance", "รายการตรวจความพร้อม"], ["security", "/dashboard/infrastructure/security", "พบการเดารหัส SSH"], ["domains", "/dashboard/infrastructure/domains", "ตัวช่วยย้ายโดเมน"]]) {
+    await go(path);
+    checks[`${name}_loads`] = await waitText(marker);
+    checks[`${name}_overflow_px`] = await overflow();
+    await sleep(800);
+    await audit(name);
+    await shot(`desktop-${name}`);
+  }
+  // Wizard: type a domain, run the check, open the preview.
+  await js("const i = document.querySelector('[aria-label=\"ชื่อโดเมน\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'www.dept.synthetic.test'); i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit()");
+  await waitText("DNS ถูกต้อง");
+  await sleep(800);
+  await js("[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'ดูตัวอย่าง').click()");
+  checks.wizard_preview = await waitText("server_name");
+  checks.wizard_steps = await js("return [...document.querySelectorAll('ol li')].length");
+  checks.wizard_activate_blocked_before_approval = await js("return [...document.querySelectorAll('ol li')].find(l => l.innerText.includes('เปิดใช้ผ่านกลไก')).innerText.includes('ติดเงื่อนไข')");
+  await shot("desktop-domain-wizard");
+  for (const [name, path, marker] of [["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["credentials", "/dashboard/integrations/credentials", "API key ใน Vault"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["overview", "/dashboard/infrastructure", "ภาพรวมระบบ"]]) {
+    await go(path);
+    await waitText(marker);
+    await audit(name);
+  }
+  overviewEnabled = false;
+  await go("/dashboard/integrations/webhooks");
+  await waitText("ตรวจลายเซ็น");
+  await audit("webhooks");
+  await go("/dashboard/integrations/usage");
+  await waitText("แยกตามโมเดล");
+  await audit("usage");
+  await shot("desktop-usage-errors");
+  await go("/dashboard/integrations/jobs");
+  checks.job_queue_loads = await waitText("การตั้งเวลาและการเก็บข้อมูล");
+  await audit("jobs");
+  await shot("desktop-jobs");
+  await go("/dashboard/integrations/settings");
+  checks.config_history_loads = await waitText("ประวัติค่าตั้งและการย้อนกลับ");
+  await audit("settings");
+  await go("/dashboard/integrations/providers");
+  await waitText("ผู้ให้บริการสำรอง");
+  await audit("providers");
+  await go("/dashboard/integrations/credentials");
+  await waitText("API key ใน Vault");
+  await audit("credentials");
+  await go("/dashboard/integrations");
+  await waitText("โมเดลหลัก");
+  await js("[...document.querySelectorAll('main button')].find(b => b.innerText.includes('เพิ่มปุ่มลัด')).click()");
+  await sleep(300);
+  await js("[...document.querySelectorAll('[aria-label=\"ปุ่มลัด\"] label')].find(l => l.innerText.includes('Prompt Studio')).querySelector('input').click()");
+  await audit("quick_actions");
+  await shot("desktop-quick-actions");
+  await go("/dashboard/integrations");
+  await waitText("โมเดลหลัก");
+  checks.quick_action_persists = await js("return [...document.querySelectorAll('[aria-label=\"ปุ่มลัด\"] button')].some(b => b.innerText.trim() === 'Prompt Studio')");
+  await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true}))");
+  await sleep(500);
+  checks.command_palette = await js("return !!document.querySelector('[aria-label=\"Command palette\"]')");
+  await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
+  await js("[...document.querySelectorAll('aside button')].find(b => b.innerText.includes('ย่อเมนู')).click()");
+  await sleep(500);
+  checks.sidebar_collapses = await js("return document.querySelector('aside').offsetWidth < 90");
+  await js("[...document.querySelectorAll('aside button')].find(b => b.title === 'ย่อ/ขยายเมนู').click()");
+  await js("document.querySelector('[aria-label^=\"ธีมปัจจุบัน\"]').click(); ");
+  await js("localStorage.setItem('itweb-infra-prefs-v1', JSON.stringify({theme:'dark'}))");
+  await go("/dashboard/integrations/providers");
+  await waitText("โมเดลหลัก");
+  checks.dark_theme = await js("return document.querySelector('[data-theme]')?.getAttribute('data-theme')");
+  checks.dark_theme_does_not_touch_body = await js("return getComputedStyle(document.body).backgroundColor");
+  await shot("desktop-dark-providers");
+  await js("localStorage.setItem('itweb-infra-prefs-v1', JSON.stringify({theme:'light'}))");
+
+  for (const [device, width, height] of [["tablet", 820, 1100], ["mobile", 390, 844]]) {
+    await size(width, height);
+    for (const [name, path, marker] of [["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"]]) {
+      await go(path);
+      checks[`${device}_${name}_loads`] = await waitText(marker);
+      checks[`${device}_${name}_overflow_px`] = await overflow();
+      await shot(`${device}-${name}`);
+    }
+  }
+  await js("document.querySelector('[aria-label=\"เปิดเมนู\"]').click()");
+  await shot("mobile-menu");
+
+  // Firefox will not shrink its window below ~500px, so a phone width needs the BiDi viewport override.
+  const bidi = new WebSocket(created.capabilities.webSocketUrl);
+  await new Promise((resolve, reject) => { bidi.onopen = resolve; bidi.onerror = reject; });
+  const context = await wd("GET", S + "/window");
+  let seq = 0;
+  const viewport = (value) => new Promise((resolve, reject) => {
+    const id = ++seq;
+    bidi.onmessage = (m) => { const r = JSON.parse(m.data); if (r.id === id) r.type === "success" ? resolve() : reject(new Error(r.message)); };
+    bidi.send(JSON.stringify({ id, method: "browsingContext.setViewport", params: { context, viewport: value } }));
+  });
+  await viewport({ width: 360, height: 740 });
+  checks.phone_width = await js("return window.innerWidth");
+  const wide = [];
+  for (const path of ["", "/line", "/jobs", "/webhooks", "/providers", "/credentials", "/prompts", "/test", "/usage", "/history", "/settings"].map((p) => `/dashboard/integrations${p}`)
+    .concat(["", "/diagnostics", "/servers", "/performance", "/database", "/backup", "/ha", "/deploy", "/domains", "/developer", "/security", "/maintenance", "/automation", "/activity", "/incidents", "/notifications", "/docs", "/settings"].map((p) => `/dashboard/infrastructure${p}`))) {
+    await go(path);
+    await sleep(2500);
+    const px = await overflow();
+    if (px > 0) wide.push(`${path}: ${px}px`);
+  }
+  checks.phone_pages_overflowing = wide;
+  await shot("phone-360");
+  checks.phone_header_fits = await js("const h = document.querySelector('h1'); return h.scrollWidth <= h.clientWidth");
+  await viewport(null);
+  bidi.close();
+
+  await size(1440, 950);
+  await login("staff");
+  await go("/dashboard/integrations");
+  checks.non_super_admin_blocked = await waitText("คุณไม่มีสิทธิ์เข้าถึงหน้านี้");
+  checks.non_super_admin_page = (await js("return document.body.innerText.slice(0, 120)")).replace(/\n/g, " | ");
+} catch (error) {
+  checks.error = String(error.message);
+  checks.page_at_error = (await wd("POST", `/session/${session}/execute/sync`, { script: "return location.pathname + \" :: \" + document.body.innerText.slice(0, 300)", args: [] }).catch(() => "")).replace(/\n/g, " | ");
+} finally {
+  if (session) await wd("DELETE", `/session/${session}`).catch(() => {});
+  driver.kill("SIGTERM");
+  app.kill("SIGTERM");
+  backend.server.close();
+  broker.close();
+  await sleep(1500);
+  rmSync(home, { recursive: true, force: true });
+}
+console.log(JSON.stringify(checks, null, 1));
+process.exit(0);

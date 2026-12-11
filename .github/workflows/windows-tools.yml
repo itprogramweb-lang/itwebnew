@@ -1,0 +1,25 @@
+name: Windows tools
+
+on:
+  pull_request:
+    branches: [candidate]
+    paths: ["tools/windows/**", ".github/workflows/windows-tools.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  launcher:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Windows PowerShell 5.1
+        shell: powershell
+        run: ./tools/windows/test.ps1
+      - name: PowerShell 7
+        shell: pwsh
+        run: ./tools/windows/test.ps1

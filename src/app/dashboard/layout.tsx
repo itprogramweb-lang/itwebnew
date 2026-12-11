@@ -12,6 +12,7 @@ import {
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 import type { User } from "@/types";
 import { ShieldAlert } from "lucide-react";
+import { isWorkspacePath } from "@/frontend/workspace/nav";
 import Link from "next/link";
 
 type ComplaintAccessState = {
@@ -175,7 +176,7 @@ export default function DashboardLayout({
 
   const normalizedPathname = normalizeDashboardPath(pathname);
   const isComplaintsRoute = normalizedPathname === "/dashboard/complaints";
-  const staticHasAccess = canAccessDashboardRouteWithPermissions(
+  const staticHasAccess = !isWorkspacePath(normalizedPathname) && canAccessDashboardRouteWithPermissions(
     user.role,
     pathname,
     effectivePermissions
@@ -217,6 +218,16 @@ export default function DashboardLayout({
     return (
       <div className="notranslate min-h-screen grid place-items-center bg-slate-50" translate="no">
         <div className="text-sm text-slate-500">กำลังตรวจสอบสิทธิ์...</div>
+      </div>
+    );
+  }
+
+  // The two administration workspaces own the whole viewport (their own sidebar
+  // and topbar). Authentication above is shared; their APIs re-check Super Admin + MFA.
+  if (isWorkspacePath(normalizedPathname) && user.role === "super_admin") {
+    return (
+      <div className="notranslate h-screen overflow-hidden" translate="no">
+        {children}
       </div>
     );
   }

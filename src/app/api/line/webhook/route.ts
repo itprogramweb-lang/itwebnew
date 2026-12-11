@@ -39,6 +39,7 @@ import {
   createNewsItem,
   getNewsUrlById,
 } from "@/lib/news/service";
+import { loadLineSettings } from "@/lib/integrations/store";
 import {
   parseLineWebhookPayload,
   verifyLineSignature,
@@ -160,10 +161,21 @@ function logLineNewsAi(details: Record<string, unknown>) {
   console.warn("[line-news-ai] usage", details);
 }
 
+const NEWS_DISABLED_REPLY = "ระบบสร้างข่าวผ่าน LINE ปิดใช้งานชั่วคราว กรุณาติดต่อผู้ดูแลระบบ";
+
+/** Operator switch in Integration Studio. Only an explicit "off" disables the feature. */
+async function replyIfNewsDisabled(event: LineWebhookEvent) {
+  const { value } = await loadLineSettings();
+  if (value.newsEnabled) return false;
+  await safeReply(event.replyToken, NEWS_DISABLED_REPLY);
+  return true;
+}
+
 async function handleConfirmCommand(
   event: LineWebhookEvent,
   permission: AuthorizedLineNewsPermission
 ) {
+  if (await replyIfNewsDisabled(event)) return;
   const draft = await getLatestActiveLineNewsDraft(permission.lineUserId, {
     includePublished: true,
   });
@@ -285,6 +297,8 @@ async function handleImageMessageEvent(event: LineWebhookEvent) {
     await safeReply(event.replyToken, FORBIDDEN_REPLY);
     return;
   }
+
+  if (await replyIfNewsDisabled(event)) return;
 
   if (!messageId) {
     await safeReply(
@@ -498,6 +512,8 @@ async function handleTextMessageEvent(event: LineWebhookEvent) {
     await safeReply(event.replyToken, READY_REPLY);
     return;
   }
+
+  if (await replyIfNewsDisabled(event)) return;
 
   if (!looksLikeFullNewsForm(text)) {
     await safeReply(event.replyToken, NEWS_FORM_HELP_REPLY);

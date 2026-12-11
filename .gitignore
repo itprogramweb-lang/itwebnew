@@ -88,6 +88,8 @@ docs/
 !docs/
 docs/*
 !docs/line-news-creation.md
+!docs/development.md
+!docs/integration-studio.md
 !docs/migration/
 !docs/migration/**
 *.key

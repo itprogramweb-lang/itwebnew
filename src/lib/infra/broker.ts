@@ -20,10 +20,12 @@ export type BrokerResponse = {
   at?: string;
 };
 
+export const NOTIFY_SOCKET = process.env.ITWEB_NOTIFY_SOCKET || "/run/itweb-notify/api.sock";
+
 const MAX_RESPONSE = 8 * 1024 * 1024;
 
 /** One request per connection to the local broker (Unix socket only, no network). */
-export function callBroker(op: string, args: Record<string, unknown>, actor: BrokerActor, timeoutMs = 30_000): Promise<BrokerResponse> {
+export function callBroker(op: string, args: Record<string, unknown>, actor: BrokerActor, timeoutMs = 30_000, socketPath = BROKER_SOCKET): Promise<BrokerResponse> {
   return new Promise((resolve) => {
     let settled = false;
     let size = 0;
@@ -34,7 +36,7 @@ export function callBroker(op: string, args: Record<string, unknown>, actor: Bro
       socket.destroy();
       resolve(value);
     };
-    const socket = net.createConnection({ path: BROKER_SOCKET });
+    const socket = net.createConnection({ path: socketPath });
     socket.setTimeout(timeoutMs, () => finish({ ok: false, error: "broker_timeout", message: "broker ไม่ตอบสนองภายในเวลาที่กำหนด", status: 504 }));
     socket.on("connect", () => {
       socket.write(JSON.stringify({ op, args, actor }) + "\n");

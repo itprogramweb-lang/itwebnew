@@ -41,7 +41,7 @@ export function Skeleton({ className }: { className?: string }) {
 
 export function LoadingCards({ n = 4 }: { n?: number }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" aria-busy="true" aria-label="กำลังโหลดข้อมูล">
+    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4" role="status" aria-busy="true" aria-label="กำลังโหลดข้อมูล">
       {Array.from({ length: n }, (_, i) => (
         <div key={i} className={s.card}><Skeleton className="h-3 w-24" /><Skeleton className="h-8 w-32 mt-3" /><Skeleton className="h-3 w-40 mt-3" /></div>
       ))}
@@ -161,7 +161,7 @@ export function Meter({ value, warn = 75, bad = 90 }: { value?: number | null; w
   const v = Math.max(0, Math.min(100, value ?? 0));
   const color = value === null || value === undefined ? "var(--ic-stale)" : v >= bad ? "var(--ic-bad)" : v >= warn ? "var(--ic-warn)" : "var(--ic-ok)";
   return (
-    <div className={cn("h-1.5 w-full rounded-full overflow-hidden", s.surface3)} role="meter" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
+    <div className={cn("h-1.5 w-full rounded-full overflow-hidden", s.surface3)} role="meter" aria-label="เปอร์เซ็นต์การใช้งาน" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
       <div className="h-full rounded-full transition-all duration-700" style={{ width: `${v}%`, background: color }} />
     </div>
   );

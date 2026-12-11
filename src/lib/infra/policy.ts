@@ -3,18 +3,20 @@
 
 export const READ_OPS = [
   "overview", "history", "servers", "logs", "timers", "deployment", "database", "backups", "ha",
-  "security", "incidents", "activity", "docs", "settings", "jobs", "domains", "domain.check", "domain.preview",
+  "security", "incidents", "activity", "docs", "settings", "jobs", "domains", "domain.check", "domain.preview", "performance", "guard", "maintenance",
 ] as const;
 
 export const ACTION_OPS = [
   "telemetry.refresh", "incident.ack", "deploy.check", "deploy.rollback", "backup.run", "backup.verify",
   "restore.verify", "cert.renew", "domain.add", "domain.remove", "domain.activate", "settings.set", "recovery.attest",
+  "maintenance.window",
 ] as const;
 
 /** Actions that need a TOTP verification from the last 15 minutes (re-checked by the broker). */
 export const FRESH_MFA_OPS: ReadonlySet<string> = new Set([
   "deploy.check", "deploy.rollback", "backup.run", "backup.verify", "restore.verify", "cert.renew",
   "domain.add", "domain.remove", "domain.activate", "settings.set", "recovery.attest",
+  "maintenance.window",
 ]);
 
 export type ReadOp = (typeof READ_OPS)[number];

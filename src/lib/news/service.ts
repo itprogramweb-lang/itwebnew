@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
+import { configuredSiteOrigin } from "@/lib/siteConfig";
 
 const FEATURED_LIMIT = 5;
 
@@ -181,7 +182,6 @@ export async function getNewsUrlById(newsId: string) {
 
 export function buildPublicNewsUrl(slug: string) {
   const path = `/news/${slug}`;
-  const siteUrl = cleanText(process.env.NEXT_PUBLIC_SITE_URL);
-  if (!siteUrl) return path;
-  return `${siteUrl.replace(/\/+$/, "")}${path}`;
+  const siteUrl = configuredSiteOrigin();
+  return siteUrl ? `${siteUrl}${path}` : path;
 }

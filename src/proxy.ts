@@ -1,37 +1,8 @@
 import { fetchSupabaseInternally } from "@/lib/supabase/internal-fetch";
+import { configuredSiteOrigin } from "@/lib/siteConfig";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
-
-const TRUSTED_SITE_URL_ENV_KEYS = [
-  "NEXT_PUBLIC_SITE_URL",
-  "SITE_URL",
-  "APP_URL",
-] as const;
-
-function getTrustedSiteOrigin() {
-  for (const key of TRUSTED_SITE_URL_ENV_KEYS) {
-    const raw = process.env[key]?.trim();
-
-    if (!raw) continue;
-
-    try {
-      const url = new URL(raw);
-      const hostname = url.hostname.toLowerCase();
-
-      if (url.protocol !== "https:" || url.username || url.password) continue;
-      if (
-        hostname === "localhost" ||
-        hostname === "127.0.0.1" ||
-        hostname === "::1" ||
-        hostname.endsWith(".local") ||
-        hostname.endsWith(".vercel.app")
-      ) continue;
-
-      return url.origin.replace(/\/+$/, "");
-    } catch {}
-  }
-}
 
 export async function proxy(request: NextRequest) {
   let supabaseResponse = NextResponse.next({ request });
@@ -68,7 +39,7 @@ export async function proxy(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/ops-status/");
 
   if (isOperationsRequest) {
-    const trustedSiteOrigin = getTrustedSiteOrigin();
+    const trustedSiteOrigin = configuredSiteOrigin();
     if (!trustedSiteOrigin) {
       return new NextResponse("บริการยืนยันตัวตนยังไม่พร้อมใช้งาน", {
         status: 503,
@@ -131,7 +102,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!user && request.nextUrl.pathname.startsWith("/dashboard")) {
-    const trustedSiteOrigin = getTrustedSiteOrigin();
+    const trustedSiteOrigin = configuredSiteOrigin();
 
     if (!trustedSiteOrigin) {
       throw new Error("Missing valid site URL for dashboard redirect");

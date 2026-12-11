@@ -1,5 +1,7 @@
 import "server-only";
 
+import { generateText, type ProviderId } from "./providers";
+
 const GEMINI_API_VERSION = "v1beta";
 const DEFAULT_GEMINI_TEXT_MODEL = "gemini-1.5-flash";
 const DEFAULT_GEMINI_MAX_OUTPUT_TOKENS = 2048;
@@ -49,6 +51,13 @@ export type GeminiJsonResult<T> =
 
 export type GenerateGeminiJsonOptions = {
   maxOutputTokens?: number;
+  /** Overrides from Integration Studio; each defaults to the server environment. */
+  model?: string;
+  apiKey?: string | null;
+  /** Absent or "gemini" keeps the original Gemini call. */
+  provider?: ProviderId;
+  timeoutMs?: number;
+  onUsage?: (usage: { promptTokens: number | null; outputTokens: number | null }) => void;
 };
 
 type GeminiGenerateContentResponse = {
@@ -61,6 +70,7 @@ type GeminiGenerateContentResponse = {
     };
   }>;
   promptFeedback?: unknown;
+  usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
   error?: {
     code?: number;
     message?: string;
@@ -79,14 +89,14 @@ type GeminiJsonParseResult =
       parseStage: "failed";
     };
 
-function getGeminiModel() {
+export function getGeminiModel() {
   return (
     process.env.GEMINI_MODEL_TEXT?.trim().replace(/^models\//, "") ||
     DEFAULT_GEMINI_TEXT_MODEL
   );
 }
 
-function getAiNewsEnabled() {
+export function getAiNewsEnabled() {
   return process.env.AI_NEWS_ENABLED?.trim().toLowerCase() !== "false";
 }
 
@@ -249,17 +259,88 @@ function normalizeGeminiPlainText(text: string) {
   return text.trim();
 }
 
+function interpretText<T>(text: string, finishReason: string | undefined, model: string): GeminiJsonResult<T> {
+  const parsedJson = parseGeminiJsonText(text);
+  if (parsedJson.ok) {
+    logLineNewsAi("gemini_json_parse", {
+      model,
+      jsonParseOk: true,
+      parseStage: parsedJson.parseStage,
+    });
+    return {
+      ok: true,
+      source: "json",
+      data: parsedJson.data as T,
+      parseStage: parsedJson.parseStage,
+      model,
+      warnings: [],
+    };
+  }
+
+  const jsonFailure = classifyJsonParseFailure(text, finishReason);
+  if (jsonFailure) {
+    logLineNewsAi("gemini_json_parse", {
+      model,
+      jsonParseOk: false,
+      parseStage: jsonFailure.parseStage,
+      fallbackReason: jsonFailure.reason,
+    });
+    return {
+      ok: false,
+      reason: jsonFailure.reason,
+      model,
+      warnings: [
+        jsonFailure.reason === "gemini_max_tokens"
+          ? "Gemini ตอบไม่ครบถ้วน จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง"
+          : "Gemini ส่ง JSON ไม่ถูกต้อง จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง",
+      ],
+    };
+  }
+
+  const plainText = normalizeGeminiPlainText(text);
+  if (plainText) {
+    logLineNewsAi("gemini_json_parse", {
+      model,
+      jsonParseOk: false,
+      parseStage: "plain_text",
+    });
+    return {
+      ok: true,
+      source: "text",
+      text: plainText,
+      parseStage: "plain_text",
+      model,
+      warnings: [],
+    };
+  }
+
+  logLineNewsAi("gemini_json_parse", {
+    model,
+    jsonParseOk: false,
+    parseStage: parsedJson.parseStage,
+    fallbackReason: "gemini_invalid_json",
+  });
+  return {
+    ok: false,
+    reason: "gemini_invalid_json",
+    model,
+    warnings: ["Gemini ส่ง JSON ไม่ถูกต้อง จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง"],
+  };
+}
+
 export async function generateGeminiJson<T>(
   prompt: string,
   options: GenerateGeminiJsonOptions = {}
 ): Promise<GeminiJsonResult<T>> {
-  const model = getGeminiModel();
+  const model = options.model ?? getGeminiModel();
   const enabled = getAiNewsEnabled();
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const provider = options.provider ?? "gemini";
+  const apiKey = options.apiKey === undefined && provider === "gemini" ? process.env.GEMINI_API_KEY?.trim() : options.apiKey;
   const maxOutputTokens =
     options.maxOutputTokens ?? DEFAULT_GEMINI_MAX_OUTPUT_TOKENS;
 
   logLineNewsAi("config", {
+    provider,
     enabled,
     hasApiKey: Boolean(apiKey),
     model,
@@ -283,20 +364,36 @@ export async function generateGeminiJson<T>(
       ok: false,
       reason: "missing_api_key",
       model,
-      warnings: ["ไม่พบ GEMINI_API_KEY จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง"],
+      warnings: [provider === "gemini" ? "ไม่พบ GEMINI_API_KEY จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง" : "ไม่พบ API key ของผู้ให้บริการ AI จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง"],
     };
+  }
+
+  if (provider !== "gemini") {
+    const warnings = ["AI ไม่พร้อมใช้งาน จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง"];
+    try {
+      const out = await generateText(provider, { model, prompt, key: apiKey, maxOutputTokens, timeoutMs: options.timeoutMs ?? 60_000 });
+      if (!out.ok) return { ok: false, reason: getGeminiHttpReason(out.status), model, warnings };
+      options.onUsage?.({ promptTokens: out.promptTokens, outputTokens: out.outputTokens });
+      if (!out.text) return { ok: false, reason: "gemini_empty_text", model, warnings };
+      return interpretText<T>(out.text, out.truncated ? "MAX_TOKENS" : undefined, model);
+    } catch {
+      return { ok: false, reason: "gemini_network_error", model, warnings };
+    }
   }
 
   try {
     const response = await fetch(
       `https://generativelanguage.googleapis.com/${GEMINI_API_VERSION}/models/${encodeURIComponent(
         model
-      )}:generateContent?key=${encodeURIComponent(apiKey)}`,
+      )}:generateContent`,
       {
         method: "POST",
         headers: {
           "content-type": "application/json",
+          "x-goog-api-key": apiKey,
         },
+        redirect: "error",
+        signal: AbortSignal.timeout(options.timeoutMs ?? 60_000),
         body: JSON.stringify({
           generationConfig: {
             temperature: 0.2,
@@ -336,6 +433,10 @@ export async function generateGeminiJson<T>(
     const json = (await response.json().catch(() => null)) as
       | GeminiGenerateContentResponse
       | null;
+    options.onUsage?.({
+      promptTokens: json?.usageMetadata?.promptTokenCount ?? null,
+      outputTokens: json?.usageMetadata?.candidatesTokenCount ?? null,
+    });
     const hasCandidates = Boolean(json?.candidates?.length);
     const finishReason = json?.candidates?.[0]?.finishReason;
     const text = json?.candidates?.[0]?.content?.parts
@@ -380,72 +481,7 @@ export async function generateGeminiJson<T>(
       };
     }
 
-    const parsedJson = parseGeminiJsonText(text);
-    if (parsedJson.ok) {
-      logLineNewsAi("gemini_json_parse", {
-        model,
-        jsonParseOk: true,
-        parseStage: parsedJson.parseStage,
-      });
-      return {
-        ok: true,
-        source: "json",
-        data: parsedJson.data as T,
-        parseStage: parsedJson.parseStage,
-        model,
-        warnings: [],
-      };
-    }
-
-    const jsonFailure = classifyJsonParseFailure(text, finishReason);
-    if (jsonFailure) {
-      logLineNewsAi("gemini_json_parse", {
-        model,
-        jsonParseOk: false,
-        parseStage: jsonFailure.parseStage,
-        fallbackReason: jsonFailure.reason,
-      });
-      return {
-        ok: false,
-        reason: jsonFailure.reason,
-        model,
-        warnings: [
-          jsonFailure.reason === "gemini_max_tokens"
-            ? "Gemini ตอบไม่ครบถ้วน จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง"
-            : "Gemini ส่ง JSON ไม่ถูกต้อง จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง",
-        ],
-      };
-    }
-
-    const plainText = normalizeGeminiPlainText(text);
-    if (plainText) {
-      logLineNewsAi("gemini_json_parse", {
-        model,
-        jsonParseOk: false,
-        parseStage: "plain_text",
-      });
-      return {
-        ok: true,
-        source: "text",
-        text: plainText,
-        parseStage: "plain_text",
-        model,
-        warnings: [],
-      };
-    }
-
-    logLineNewsAi("gemini_json_parse", {
-      model,
-      jsonParseOk: false,
-      parseStage: parsedJson.parseStage,
-      fallbackReason: "gemini_invalid_json",
-    });
-    return {
-      ok: false,
-      reason: "gemini_invalid_json",
-      model,
-      warnings: ["Gemini ส่ง JSON ไม่ถูกต้อง จึงใช้ตัวอย่างจากข้อมูลที่กรอกโดยตรง"],
-    };
+    return interpretText<T>(text, finishReason, model);
   } catch (error) {
     logLineNewsAi("network_error", {
       fallbackReason: "gemini_network_error",
