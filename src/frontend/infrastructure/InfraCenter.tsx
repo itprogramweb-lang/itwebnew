@@ -5,7 +5,7 @@ import { Bell, Keyboard, Loader2, RefreshCw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "./infra.module.css";
 import { readMfaState, type MfaState } from "./client";
-import MfaGate, { MfaOptionalNotice, mfaBlocks } from "@/frontend/workspace/MfaGate";
+import MfaGate, { mfaBlocks } from "@/frontend/workspace/MfaGate";
 import { DEFAULT_WIDGETS, InfraContext, useInfra, type ActionDef, type InfraCtx, type Prefs, type SectionId } from "./context";
 import { NAV_GROUPS, SECTIONS, sectionPath } from "./sections";
 import WorkspaceShell, { type PaletteItem } from "@/frontend/workspace/WorkspaceShell";
@@ -115,7 +115,7 @@ export default function InfraCenter({ section }: { section: SectionId }) {
   ) : mfaBlocks(mfa) ? (
     <MfaGate title="ศูนย์ควบคุมเซิร์ฟเวอร์" mfa={mfa} onVerified={() => readMfaState().then(setMfa)} />
   ) : (
-    <><MfaOptionalNotice mfa={mfa} /><SectionBody section={section} /></>
+    <SectionBody section={section} />
   );
 
   const groups: NavGroup[] = NAV_GROUPS.map((g) => ({

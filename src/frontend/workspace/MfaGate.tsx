@@ -5,21 +5,11 @@ import { KeyRound, Loader2, ShieldAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "@/frontend/infrastructure/infra.module.css";
 import { verifyTotp, type MfaState } from "@/frontend/infrastructure/client";
-import { Notice } from "@/frontend/infrastructure/ui";
 
 /** MFA is not forced: only an account that has a TOTP factor must verify it (aal2) before entering. */
 export const mfaBlocks = (mfa: MfaState) => (mfa.hasFactor || mfa.policy === "required") && mfa.aal !== "aal2";
 
-/** Shown instead of a wall to an account that has not enabled MFA: it can look, not change. */
-export function MfaOptionalNotice({ mfa }: { mfa: MfaState }) {
-  if (mfa.hasFactor || mfa.policy === "required") return null;
-  return (
-    <div className="mb-4"><Notice tone="info" title="ยังไม่ได้เปิดใช้ MFA">
-      ดูข้อมูลได้ตามสิทธิ์ แต่การสั่งงานและการเปลี่ยนค่าต้องเปิด MFA ก่อน — <Link href="/dashboard/account" className="underline font-semibold">เปิดที่หน้าบัญชีของฉัน</Link>
-    </Notice></div>
-  );
-}
-
+/** Verification wall for an account that has MFA (or when enrollment is required). */
 export default function MfaGate({ title, mfa, onVerified }: { title: string; mfa: MfaState; onVerified: () => void }) {
   const [code, setCode] = useState("");
   const [err, setErr] = useState<string | null>(null);

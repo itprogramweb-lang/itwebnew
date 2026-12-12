@@ -1,5 +1,5 @@
 import { type NextRequest } from "next/server";
-import { adminJson, authorizeSuperAdmin, rateLimited, readActionBody } from "@/lib/admin/superAdminGate";
+import { adminJson, authorizeSuperAdmin, rateLimited, readActionBody, stepUpDenied } from "@/lib/admin/superAdminGate";
 import { parseArgs } from "@/lib/infra/policy";
 import { getAction, isReadOp, OpError, runRead } from "@/lib/integrations/service";
 
@@ -39,7 +39,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
   const { args, confirmed } = read.body;
   if (!args || typeof args !== "object" || Array.isArray(args)) return adminJson({ error: "bad_args", message: "พารามิเตอร์ไม่ถูกต้อง" }, 400);
   if (!confirmed) return adminJson({ error: "confirmation_required", message: "ต้องยืนยันการทำรายการ" }, 400);
-  if (action.fresh && !gate.fresh) return adminJson({ error: "mfa_stale", message: "คำสั่งนี้ต้องยืนยัน TOTP ใหม่ภายใน 15 นาที" }, 403);
+  if (action.fresh) {
+    const denied = stepUpDenied(gate);
+    if (denied) return denied;
+  }
   try {
     return adminJson({ data: await action.run(args as Record<string, unknown>, gate.actor), at: new Date().toISOString() });
   } catch (error) {
