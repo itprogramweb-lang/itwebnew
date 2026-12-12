@@ -5,6 +5,8 @@ import {
 } from "@/lib/complaintNotifications";
 import { MAX_COMPLAINT_ATTACHMENT_COUNT } from "@/lib/complaintAttachments";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
+import { TOO_MANY_MESSAGE, allowRequest, isOwnComplaintAttachment } from "@/lib/publicGuard";
+import { randomInt } from "node:crypto";
 
 const COMPLAINT_COLUMNS =
   "id,tracking_code,complaint_type,title,detail,want_contact,attachment_url,attachment_urls,status,created_at";
@@ -83,7 +85,7 @@ function generateTrackingCode() {
     String(date.getDate()).padStart(2, "0"),
   ].join("");
 
-  const suffix = Math.random().toString(36).slice(2, 6).toUpperCase();
+  const suffix = randomInt(36 ** 4).toString(36).padStart(4, "0").toUpperCase();
 
   return `CMP-${yyyymmdd}-${suffix}`;
 }
@@ -167,6 +169,10 @@ function logNotificationOutcome(
 }
 
 export async function POST(request: NextRequest) {
+  if (!allowRequest("complaint", request.headers, 20, 10 * 60_000)) {
+    return NextResponse.json({ error: TOO_MANY_MESSAGE }, { status: 429 });
+  }
+
   let body: ComplaintCreatePayload;
 
   try {
@@ -225,6 +231,17 @@ export async function POST(request: NextRequest) {
       : legacyAttachmentUrl
         ? [legacyAttachmentUrl]
         : [];
+
+  const tooLong = [[complaintType, 100], [title, 300], [detail, 10_000], [cleanOptionalText(body.sender_name), 200],
+    [cleanOptionalText(body.student_id), 50], [email, 254], [phone, 50]] as const;
+  if (tooLong.some(([value, max]) => (value?.length ?? 0) > max)) {
+    return NextResponse.json({ error: "ข้อความยาวเกินกำหนด" }, { status: 400 });
+  }
+  const storageOrigins = [process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SITE_URL];
+  if (attachmentUrls.length > MAX_COMPLAINT_ATTACHMENT_COUNT ||
+      attachmentUrls.some((url) => !isOwnComplaintAttachment(url, storageOrigins))) {
+    return NextResponse.json({ error: "ข้อมูลไฟล์แนบไม่ถูกต้อง" }, { status: 400 });
+  }
 
   const payload = {
     tracking_code: generateTrackingCode(),

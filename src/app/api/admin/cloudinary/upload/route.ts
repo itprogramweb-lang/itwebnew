@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { hasPermissionFromList, type Permission } from "@/lib/permissions";
 import { getAuthenticatedProfileWithPermissions } from "@/lib/serverAuth";
 import { uploadToCloudinary } from "@/lib/cloudinary";
+import { isImageContent } from "@/lib/publicGuard";
 
 export const runtime = "nodejs";
 
@@ -114,6 +115,9 @@ export async function POST(request: NextRequest) {
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
+    if (!isImageContent(buffer, file.type)) {
+      return NextResponse.json({ error: "ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง" }, { status: 400 });
+    }
     const result = await uploadToCloudinary(buffer, {
       folder,
       contentType: file.type,

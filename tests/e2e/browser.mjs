@@ -34,7 +34,7 @@ const iso = (ms) => new Date(Date.now() + ms).toISOString();
 const deployFixture = {
   repository: "synthetic/site", branch: "candidate", resultTh: "deploy ไม่สำเร็จ", enabled: true,
   status: { candidate_head: sha("c"), deployed_commit: sha("a"), result: "rejected: stage_next_build_failed", checkedAt: iso(-60_000) },
-  timer: null, activeWorkingDirectory: "/synthetic/app", releases: [], journal: [], history: [], reports: [], stageEvidence: [], gates: null, github: {}, rollback: { active: null, targets: [] },
+  timer: null, activeWorkingDirectory: "/synthetic/app", releases: [], journal: [{ at: iso(-3_700_000), event: "deploy_start", commit: sha("a"), run_id: "25" }, { at: iso(-3_600_000), event: "deploy_complete", commit: sha("a"), release_id: "app-synthetic-release" }, { at: iso(-170_000), event: "deploy_start", commit: sha("c"), run_id: "26" }, { at: iso(-2_000), event: "deploy_rejected", result: "stage_next_build_failed" }], history: [], reports: [], stageEvidence: [], gates: null, github: {}, rollback: { active: null, targets: [] },
   now: iso(0), running: false, enabled: true, current: { startedAt: iso(-170_000), finishedAt: iso(-2_000), seconds: 168 },
   stages: stageKeys.map(([key, label], i) => ({ key, label, state: failState(i), detail: key === "pr" ? "#11" : "", startedAt: null, finishedAt: null })),
   diagnosis: { step: "build", category: "next_build_failed", labelTh: "Next.js build ล้มใน staging", detail: { category: "module_not_found", labelTh: "หา module/ไฟล์ไม่เจอ (มักเป็นไฟล์นอก release artifact)" }, reason: "stage_next_build_failed", excerpt: "Failed to compile. ./src/x.ts Module not found: Can't resolve '../../supabase/migrations.json'", nextSteps: ["ดูบรรทัดข้อผิดพลาดด้านล่าง"], at: iso(-2_000), productionStillOn: sha("a"), rollback: "ไม่ต้อง rollback: ยังไม่ได้สลับ release" },
@@ -144,6 +144,12 @@ try {
   // Deployment Monitor inside the Deployment Center.
   await go("/dashboard/infrastructure/deploy");
   checks.monitor_loads = await waitText("Deployment Monitor");
+  // compact by default: log and technical details stay closed; a failed run opens the pipeline by itself
+  checks.monitor_default_collapsed = await js("return ['deploy-log','deploy-details','deploy-gates','deploy-releases','deploy-journal'].every(id => document.querySelector(`[data-testid=${id}]`)?.dataset.open === 'false')");
+  checks.monitor_failed_opens_pipeline = await js("return document.querySelector('[data-testid=deploy-pipeline]').dataset.open === 'true'");
+  checks.monitor_history_rows = await js("return [...document.querySelectorAll('[data-testid=deploy-history] > li')].map(l => l.dataset.result).join()");
+  await shot("desktop-deploy-overview");
+  await js("document.querySelectorAll('[data-section][data-open=false] > button').forEach(b => b.click())");
   checks.monitor_17_steps = await js("return document.querySelectorAll('[data-testid=deploy-monitor] ol[aria-label] li').length === 17");
   checks.monitor_failed_step_is_build = await js("const li=[...document.querySelectorAll('ol[aria-label] li')]; return li[10].dataset.state==='failed' && li[11].dataset.state==='skipped' && li[0].dataset.state==='success'");
   checks.monitor_diagnosis = await waitText("หา module/ไฟล์ไม่เจอ");

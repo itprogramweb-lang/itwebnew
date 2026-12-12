@@ -1,5 +1,6 @@
 "use client";
 
+import { sanitizeRichHtml } from "@/lib/sanitizeHtml";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   AlertCircle,
@@ -192,7 +193,7 @@ function htmlToPlainText(html: string) {
   }
 
   const div = document.createElement("div");
-  div.innerHTML = html;
+  div.innerHTML = sanitizeRichHtml(html);
   return div.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
 
@@ -252,7 +253,7 @@ function cleanHtmlBeforeSave(html: string) {
   if (typeof window === "undefined") return html;
 
   const div = document.createElement("div");
-  div.innerHTML = html;
+  div.innerHTML = sanitizeRichHtml(html);
 
   div.querySelectorAll<HTMLElement>("*").forEach((el) => {
     const tagName = el.tagName.toLowerCase();

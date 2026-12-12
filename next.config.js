@@ -26,6 +26,17 @@ if (configuredBuildId && !/^itweb-[a-f0-9]{32}$/.test(configuredBuildId)) {
 module.exports = {
   ...(configuredBuildId ? { generateBuildId: async () => configuredBuildId } : {}),
   reactStrictMode: true,
+  poweredByHeader: false,
+  async headers() {
+    // Only directives that cannot break existing pages: no script/style restrictions.
+    return [{
+      source: '/:path*',
+      headers: [
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+        { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+      ],
+    }];
+  },
   images: { unoptimized: true },
   experimental: { useTypeScriptCli: false, workerThreads: true, webpackBuildWorker: false, cpus: 1, proxyClientMaxBodySize: '50mb' },
   async rewrites() {
