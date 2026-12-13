@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
-import DeployMonitor, { type MonitorData } from "./DeployMonitor";
+import DeployMonitor, { Section, type MonitorData } from "./DeployMonitor";
+import DeployHistory from "./DeployHistory";
+import type { DeployReport, JournalEvent } from "@/lib/infra/deployHistory";
 import { CheckCircle2, CircleDashed, GitBranch, GitCommitHorizontal, History, Loader2, PlayCircle, RotateCcw, ShieldCheck, Undo2, XCircle, Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
@@ -9,7 +11,7 @@ import { useInfra, useInfraCtx } from "../context";
 import { Card, Copyable, Drawer, Empty, ErrorBox, KV, LoadingCards, Notice, PageHeader, StatusPill, Updated } from "../ui";
 
 type Release = { path: string; name: string; buildId: string | null; commit: string | null; active: boolean; createdAt: string };
-type Journal = { at: string; event: string; result?: string; actor?: string } & Record<string, unknown>;
+type Journal = JournalEvent & { actor?: string };
 type StageEv = { file: string; commit: string; runId: number; event: string; at: string; stageSeconds: number; buildSeconds: number; routes: Record<string, number> | null; browser: Record<string, unknown> | null; backendAcceptance: Record<string, unknown> | null; productionBuild: { release_id: string; build_id: string; activated: boolean } };
 type Deploy = MonitorData & {
   repository: string; branch: string; resultTh: string; enabled: boolean;
@@ -17,7 +19,7 @@ type Deploy = MonitorData & {
   timer: { last: string | null; next: string | null; lastResult: string } | null;
   activeWorkingDirectory: string; releases: Release[]; journal: Journal[];
   history: { state: string; commit: string; releaseId: string; buildId: string; previous: string | null; failure: string | null; rollback: unknown; actor: string | null }[];
-  reports: { file: string; state: string; commit: string; releaseId: string; runId: number; seconds: number; at: string; attestation: Record<string, unknown> }[];
+  reports: (DeployReport & { file: string; state: string; at: string })[];
   stageEvidence: StageEv[]; gates: Record<string, boolean> | null;
   github: { checkedAt?: string; candidateHead?: string; latestRun?: Record<string, unknown> };
   rollback: { active: string | null; targets: { path: string; build_id?: string | null; commit_sha?: string | null; kind?: string; at?: string | null }[]; error?: string };
@@ -57,7 +59,12 @@ export default function Deploy() {
 
       <DeployMonitor x={x} at={d.at} refresh={d.refresh} />
 
-      <div className="grid gap-4">
+      <DeployHistory rows={{ journal: x.journal, reports: x.reports, running: x.running }} repo={x.repository}
+        current={{ commit: x.comparison.candidate, pr: x.pullRequest }} live={x.comparison.production}
+        secondary={x.comparison.secondary.status} />
+
+      <Section title="ด่านความปลอดภัยและหลักฐาน staging" note={x.gates ? `ผ่าน ${Object.values(x.gates).filter(Boolean).length}/${Object.keys(x.gates).length} ด่าน` : "ยังไม่มีข้อมูล"} testid="deploy-gates">
+      <div className="grid gap-4 xl:grid-cols-2">
         <Card title="ด่านความปลอดภัย (activation gates)" icon={<ShieldCheck className="w-4 h-4" />}>
           {x.gates ? (
             <ul className="space-y-2">
@@ -71,8 +78,27 @@ export default function Deploy() {
           ) : <Empty title="ยังไม่มีข้อมูล gate" />}
           <p className={cn("text-[11px] mt-3", s.muted)}>ข้อมูลจาก GitHub App (อ่านอย่างเดียว) · ตรวจ <Updated at={x.github.checkedAt} label="" /></p>
         </Card>
+        <Card title="หลักฐาน staging ล่าสุด">
+          {x.stageEvidence.length === 0 ? <Empty title="ยังไม่มีผลทดสอบ staging" /> : (
+            <ul className="space-y-2">
+              {x.stageEvidence.map((e) => (
+                <li key={e.file}>
+                  <button type="button" className={cn(s.card, s.cardInteractive, "!p-3 w-full text-left !shadow-none")} onClick={() => setEv(e)}>
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold">commit {shortSha(e.commit)} · run {e.runId}</span>
+                      <StatusPill status={e.routes && Object.values(e.routes).every((c) => c === 200) ? "healthy" : "degraded"} label={e.productionBuild?.activated ? "เปิดใช้แล้ว" : "build แล้ว ยังไม่เปิดใช้"} />
+                    </div>
+                    <div className={cn("text-xs mt-1", s.muted)}>{fmtDateTime(e.at)} · staging {Math.round(e.stageSeconds)} วิ · build {Math.round(e.buildSeconds)} วิ · event {e.event}</div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
       </div>
+      </Section>
 
+      <Section title="Release บนเครื่องและการย้อนกลับ" note={`${x.releases.length} release · ย้อนกลับได้ ${x.rollback.targets.length}`} testid="deploy-releases">
       <div className="grid gap-4 xl:grid-cols-2">
         <Card title={`Release บนเครื่อง (${x.releases.length})`} icon={<GitCommitHorizontal className="w-4 h-4" />}>
           <div className="overflow-x-auto -mx-1">
@@ -118,24 +144,9 @@ export default function Deploy() {
         </Card>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-2">
-        <Card title="หลักฐาน staging ล่าสุด">
-          {x.stageEvidence.length === 0 ? <Empty title="ยังไม่มีผลทดสอบ staging" /> : (
-            <ul className="space-y-2">
-              {x.stageEvidence.map((e) => (
-                <li key={e.file}>
-                  <button type="button" className={cn(s.card, s.cardInteractive, "!p-3 w-full text-left !shadow-none")} onClick={() => setEv(e)}>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-semibold">commit {shortSha(e.commit)} · run {e.runId}</span>
-                      <StatusPill status={e.routes && Object.values(e.routes).every((c) => c === 200) ? "healthy" : "degraded"} label={e.productionBuild?.activated ? "เปิดใช้แล้ว" : "build แล้ว ยังไม่เปิดใช้"} />
-                    </div>
-                    <div className={cn("text-xs mt-1", s.muted)}>{fmtDateTime(e.at)} · staging {Math.round(e.stageSeconds)} วิ · build {Math.round(e.buildSeconds)} วิ · event {e.event}</div>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
+      </Section>
+
+      <Section title="บันทึกของ deploy controller" note="เหตุการณ์ดิบ 30 รายการล่าสุด" testid="deploy-journal">
         <Card title="บันทึกของ deploy controller" icon={<History className="w-4 h-4" />}>
           {x.journal.length === 0 ? <Empty title="ยังไม่มีเหตุการณ์" /> : (
             <ul className="space-y-1.5 max-h-80 overflow-y-auto">
@@ -149,7 +160,7 @@ export default function Deploy() {
             </ul>
           )}
         </Card>
-      </div>
+      </Section>
 
       <Drawer open={!!ev} title={ev ? `Staging: ${shortSha(ev.commit)}` : ""} onClose={() => setEv(null)}>
         {ev && (

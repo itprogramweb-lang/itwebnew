@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
+import { serverError } from "@/lib/apiError";
 import { hasPermissionFromList, type Permission } from "@/lib/permissions";
 import { getAuthenticatedProfileWithPermissions } from "@/lib/serverAuth";
 import { uploadToCloudinary } from "@/lib/cloudinary";
+import { isImageContent } from "@/lib/publicGuard";
 
 export const runtime = "nodejs";
 
@@ -114,22 +116,15 @@ export async function POST(request: NextRequest) {
 
   try {
     const buffer = Buffer.from(await file.arrayBuffer());
+    if (!isImageContent(buffer, file.type)) {
+      return NextResponse.json({ error: "ไฟล์ไม่ใช่รูปภาพที่ถูกต้อง" }, { status: 400 });
+    }
     const result = await uploadToCloudinary(buffer, {
       folder,
       contentType: file.type,
     });
     return NextResponse.json(result);
   } catch (err) {
-    const message =
-      err instanceof Error &&
-      (err.name === "SiteMediaConfigError" || err.name === "SiteMediaUploadError")
-        ? "อัปโหลดไม่สำเร็จ"
-        : err instanceof Error
-          ? err.message
-          : "Upload failed";
-    return NextResponse.json(
-      { error: `อัปโหลดไม่สำเร็จ: ${message}` },
-      { status: 500 }
-    );
+    return serverError("อัปโหลดไม่สำเร็จ", err);
   }
 }

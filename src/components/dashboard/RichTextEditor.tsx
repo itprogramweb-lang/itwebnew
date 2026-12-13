@@ -21,6 +21,7 @@ import {
   Upload,
   Underline as UnderlineIcon,
 } from "lucide-react";
+import { sanitizeRichHtml } from "@/lib/sanitizeHtml";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
 
 type Props = {
@@ -129,7 +130,7 @@ export default function RichTextEditor({
 
     if (editorRef.current) {
       if (editorRef.current.innerHTML !== next) {
-        editorRef.current.innerHTML = next;
+        editorRef.current.innerHTML = sanitizeRichHtml(next);
       }
 
       lastHtml.current = next;

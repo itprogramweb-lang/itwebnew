@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { serverError } from "@/lib/apiError";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import { requireEffectivePermission } from "@/lib/serverAuth";
 
@@ -71,10 +72,7 @@ export async function GET(request: NextRequest) {
     .order("created_at", { ascending: false });
 
   if (error) {
-    return NextResponse.json(
-      { error: "โหลดข้อมูลไม่สำเร็จ: " + error.message },
-      { status: 500 }
-    );
+    return serverError("โหลดข้อมูลไม่สำเร็จ", error);
   }
 
   return NextResponse.json({ facilities: data ?? [] });
@@ -127,10 +125,7 @@ export async function POST(request: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json(
-      { error: "เพิ่มข้อมูลไม่สำเร็จ: " + error.message },
-      { status: 500 }
-    );
+    return serverError("เพิ่มข้อมูลไม่สำเร็จ", error);
   }
 
   return NextResponse.json({ facility: data }, { status: 201 });
@@ -191,10 +186,7 @@ export async function PATCH(request: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json(
-      { error: "บันทึกไม่สำเร็จ: " + error.message },
-      { status: 500 }
-    );
+    return serverError("บันทึกไม่สำเร็จ", error);
   }
 
   return NextResponse.json({ facility: data });
@@ -223,10 +215,7 @@ export async function DELETE(request: NextRequest) {
       .eq("id", id);
 
     if (error) {
-      return NextResponse.json(
-        { error: "ลบข้อมูลไม่สำเร็จ: " + error.message },
-        { status: 500 }
-      );
+      return serverError("ลบข้อมูลไม่สำเร็จ", error);
     }
 
     return NextResponse.json({ ok: true });
@@ -244,10 +233,7 @@ export async function DELETE(request: NextRequest) {
     .single();
 
   if (error) {
-    return NextResponse.json(
-      { error: "ซ่อนข้อมูลไม่สำเร็จ: " + error.message },
-      { status: 500 }
-    );
+    return serverError("ซ่อนข้อมูลไม่สำเร็จ", error);
   }
 
   return NextResponse.json({ facility: data });

@@ -1,5 +1,5 @@
 import { fetchSupabaseInternally } from "@/lib/supabase/internal-fetch";
-import { configuredSiteOrigin } from "@/lib/siteConfig";
+import { siteOriginForHost } from "@/lib/siteConfig";
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
@@ -39,7 +39,7 @@ export async function proxy(request: NextRequest) {
     request.nextUrl.pathname.startsWith("/ops-status/");
 
   if (isOperationsRequest) {
-    const trustedSiteOrigin = configuredSiteOrigin();
+    const trustedSiteOrigin = siteOriginForHost(request.headers.get("host"));
     if (!trustedSiteOrigin) {
       return new NextResponse("บริการยืนยันตัวตนยังไม่พร้อมใช้งาน", {
         status: 503,
@@ -102,7 +102,7 @@ export async function proxy(request: NextRequest) {
   }
 
   if (!user && request.nextUrl.pathname.startsWith("/dashboard")) {
-    const trustedSiteOrigin = configuredSiteOrigin();
+    const trustedSiteOrigin = siteOriginForHost(request.headers.get("host"));
 
     if (!trustedSiteOrigin) {
       throw new Error("Missing valid site URL for dashboard redirect");

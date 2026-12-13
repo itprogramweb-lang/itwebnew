@@ -33,6 +33,16 @@ export function canonicalSiteUrl(env: Env = process.env) {
   return configuredSiteOrigin(env) ?? FALLBACK_SITE_URL;
 }
 
+/**
+ * The configured public origin matching this Host header, so a visitor stays on the domain they used.
+ * The header only selects among configured https origins; it never becomes part of a URL by itself.
+ */
+export function siteOriginForHost(host: string | null, env: Env = process.env): string | undefined {
+  const name = host?.trim().toLowerCase().replace(/:443$/, "");
+  return trustedOrigins(env).find((origin) => origin.startsWith("https://") && new URL(origin).host === name)
+    ?? configuredSiteOrigin(env);
+}
+
 /** Origins accepted for state-changing requests, in addition to same-origin. */
 export function trustedOrigins(env: Env = process.env): string[] {
   const extra = (env.ADDITIONAL_SITE_ORIGINS ?? "").split(",").map(parse).filter(publicHttps) as URL[];

@@ -100,8 +100,8 @@ export async function PATCH(request: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
-  const body = (await request.json()) as UpdatePayload;
-  const id = body.id?.trim();
+  const body = ((await request.json().catch(() => null)) ?? {}) as UpdatePayload;
+  const id = typeof body.id === "string" ? body.id.trim() : "";
   const status = body.status;
 
   if (!id) {

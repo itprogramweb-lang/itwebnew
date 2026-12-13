@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { serverError } from "@/lib/apiError";
 import { hasPermissionFromList } from "@/lib/permissions";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import {
@@ -208,7 +209,7 @@ export async function POST(request: NextRequest) {
     error = retry.error;
   }
 
-  if (error) return NextResponse.json({ error: "เพิ่มผลงานไม่สำเร็จ: " + error.message }, { status: 500 });
+  if (error) return serverError("เพิ่มผลงานไม่สำเร็จ", error);
   return NextResponse.json({ work: data }, { status: 201 });
 }
 
@@ -247,7 +248,7 @@ export async function PATCH(request: NextRequest) {
     error = retry.error;
   }
 
-  if (error) return NextResponse.json({ error: "บันทึกไม่สำเร็จ: " + error.message }, { status: 500 });
+  if (error) return serverError("บันทึกไม่สำเร็จ", error);
   return NextResponse.json({ work: data });
 }
 

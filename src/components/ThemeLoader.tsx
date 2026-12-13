@@ -23,6 +23,7 @@ export default async function ThemeLoader() {
   } catch {
     // silent fallback — public site stays functional
   }
-  const css = `:root{${themeToCSS(theme)};${designTokensToCSS(tokens)}}`;
+  // settings are editable in the dashboard: nothing in them may close the <style> element
+  const css = `:root{${themeToCSS(theme)};${designTokensToCSS(tokens)}}`.replace(/[<>]/g, "");
   return <style dangerouslySetInnerHTML={{ __html: css }} />;
 }

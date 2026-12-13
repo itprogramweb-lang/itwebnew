@@ -1,3 +1,4 @@
+import { sanitizeRichHtml } from "@/lib/sanitizeHtml";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -116,7 +117,7 @@ function renderHtmlContent(html: string) {
       [&_figure]:my-6
       [&_figcaption]:mt-2 [&_figcaption]:text-center [&_figcaption]:text-sm [&_figcaption]:text-slate-500
       [&_.news-crop-frame]:my-6"
-      dangerouslySetInnerHTML={{ __html: html }}
+      dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(html) }}
     />
   );
 }

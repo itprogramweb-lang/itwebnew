@@ -12,7 +12,7 @@ type Timer = { timer: string; label: string; last: string | null; next: string |
 type Domains = {
   current: { domain: string; role: string }[];
   certificate: { state: string; issuer: string; notBefore: string; expiresAt: string; remainingHours: number; ipSan: boolean; chainTrusted: boolean; listener: boolean; renewal: Timer[]; profile: string };
-  managed: { domain: string; role: string; status: string; addedAt: string; addedBy: string; activatedAt: string | null }[];
+  managed: { domain: string; role: string; status: string; addedAt: string; addedBy: string; activatedAt: string | null; tls?: { ok: boolean; expiresAt?: string; remainingHours?: number; error?: string } }[];
   approvedSuffixes: string[];
   approvedEndpoints: { ipv4: string; label?: string }[];
   certificateStaging: boolean;
@@ -172,12 +172,13 @@ export default function Domains() {
       <Card title={`โดเมนที่รอเปิดใช้ (${x.managed.length})`} icon={<Globe className="w-4 h-4" />}>
         {x.managed.length === 0 ? <Empty title="ยังไม่มีโดเมนในรายการ">ตรวจ DNS แล้วกด “เพิ่มในรายการ” — การเปิดใช้จริงต้องผ่าน DNS + ปลายทางที่อนุมัติ + ใบรับรอง (ทดสอบด้วย staging CA ก่อน)</Empty> : (
           <table className={s.table}>
-            <thead><tr><th>โดเมน</th><th>บทบาท</th><th>สถานะ</th><th>เพิ่มเมื่อ</th><th /></tr></thead>
+            <thead><tr><th>โดเมน</th><th>บทบาท</th><th>สถานะ</th><th>ใบรับรอง</th><th>เพิ่มเมื่อ</th><th /></tr></thead>
             <tbody>
               {x.managed.map((m) => (
                 <tr key={m.domain}>
                   <td className={s.mono}>{m.domain}</td><td>{m.role === "primary" ? "หลัก" : "alias"}</td>
                   <td><StatusPill status={m.status === "active" ? "healthy" : m.status === "pending_dns" ? "awaiting_authorization" : "degraded"} label={m.status === "pending_dns" ? "รอ DNS" : m.status} /></td>
+                  <td>{!m.tls ? "—" : m.tls.ok && m.tls.remainingHours !== undefined ? `เหลือ ${Math.floor(m.tls.remainingHours / 24)} วัน` : <StatusPill status="offline" label="ตรวจไม่ผ่าน" />}</td>
                   <td><Updated at={m.addedAt} label="" /></td>
                   <td className="whitespace-nowrap text-right">
                     <button type="button" className={cn(s.btn, s.btnSm)} onClick={() => { setName(m.domain); void runCheck(m.domain); }}>ตรวจ</button>{" "}
