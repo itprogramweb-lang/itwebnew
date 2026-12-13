@@ -28,6 +28,8 @@ function tables(installed) {
   const base = {
     profiles: Object.values(USERS).map((u) => ({ id: u.id, email: u.email, full_name: `ผู้ใช้สังเคราะห์ (${u.role})`, role: u.role, is_active: true, status: "active", created_at: now })),
     user_permission_overrides: [],
+    infrastructure_permission_grants: [],
+    infrastructure_access_audit: [],
     news: [],
     line_webhook_events: [{ id: randomUUID(), line_user_id: "Usynthetic000000abc", event_type: "message", message_type: "text", created_at: now }],
     line_news_drafts: [{ id: "10000000-0000-4000-8000-000000000001", user_id: USERS.staff.id, status: "previewed", parsed_title: "ข่าวสมมติค้างเผยแพร่", confirmed_at: new Date(Date.now() - 3600_000).toISOString(), published_news_id: null, created_at: now, expires_at: now, ai_output_json: { source: "fallback", fallbackReason: "missing_api_key" } }],
