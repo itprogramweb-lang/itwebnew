@@ -37,6 +37,24 @@ test("profiles are private: visitors see none, users see themselves, super admin
   await db.exec(sql("supabase/round53_profiles_private.sql")); // safe to run twice
 });
 
+test("complaints are closed to ordinary accounts, even with the hand-added live policies", async () => {
+  await db.exec(`create policy "allow_authenticated_select" on complaints for select to authenticated using (true);
+    create policy "allow_authenticated_update" on complaints for update to authenticated using (true);
+    create policy "allow_public_insert" on complaints for insert to anon, authenticated with check (true);
+    insert into complaints (tracking_code, complaint_type, title, detail) values ('SYN-1', 'other', 'synthetic', 'synthetic')`);
+  await db.exec(sql("supabase/round54_complaints_private.sql"));
+  await db.exec(sql("supabase/round54_complaints_private.sql")); // safe to run twice
+  const count = async () => (await db.query("select count(*)::int as n from complaints")).rows[0].n;
+  for (const [role, sub] of [["anon", null], ["authenticated", STUDENT]]) {
+    await asRole(role, sub, async () => {
+      assert.equal(await count(), 0);
+      assert.equal((await db.query("update complaints set title = 'changed' returning id")).rows.length, 0);
+      await assert.rejects(db.query("insert into complaints (tracking_code, complaint_type, title, detail) values ('SYN-2', 'other', 'x', 'x')"), /row-level security/);
+    });
+  }
+  await asRole("authenticated", ADMIN, async () => assert.ok(await count() > 0));
+});
+
 test("browser roles cannot read or write the integration tables", async () => {
   await db.exec("insert into integration_credentials (id, provider, label, ciphertext, iv, auth_tag, last4) values (gen_random_uuid(), 'gemini', 'x', 'c', 'i', 't', '1234')");
   for (const role of ["anon", "authenticated"]) {
