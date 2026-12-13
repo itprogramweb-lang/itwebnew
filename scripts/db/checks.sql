@@ -14,6 +14,13 @@ begin
      and tablename in ('integration_settings', 'ai_prompt_versions', 'integration_credentials', 'integration_audit_log', 'ai_request_logs', 'integration_jobs');
   if bad is not null then raise exception 'integration tables must have no policies: %', bad; end if;
 
+  -- Accounts are not public content: every read policy on profiles must depend on who is asking.
+  select string_agg(policyname, ', ') into bad
+    from pg_policies
+   where schemaname = 'public' and tablename = 'profiles' and cmd in ('SELECT', 'ALL')
+     and coalesce(qual, '') !~ '(auth\.uid|auth\.jwt|current_profile_role)';
+  if bad is not null then raise exception 'profiles is readable without identity through: %', bad; end if;
+
   if has_function_privilege('anon', 'public.activate_ai_prompt_version(uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.activate_ai_prompt_version(uuid)', 'execute') then
     raise exception 'activate_ai_prompt_version is callable from the browser';
