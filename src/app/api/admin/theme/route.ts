@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { serverError } from "@/lib/apiError";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
 import { requireEffectivePermission } from "@/lib/serverAuth";
 
@@ -44,7 +45,7 @@ export async function PATCH(request: NextRequest) {
       .from("site_settings")
       .update(payload)
       .eq("id", existing.id);
-    if (error) return NextResponse.json({ error: "บันทึกไม่สำเร็จ: " + error.message }, { status: 500 });
+    if (error) return serverError("บันทึกไม่สำเร็จ", error);
     return NextResponse.json({ ok: true, id: existing.id });
   } else {
     const { data: inserted, error } = await admin
@@ -52,7 +53,7 @@ export async function PATCH(request: NextRequest) {
       .insert(payload)
       .select("id")
       .single();
-    if (error) return NextResponse.json({ error: "บันทึกไม่สำเร็จ: " + error.message }, { status: 500 });
+    if (error) return serverError("บันทึกไม่สำเร็จ", error);
     return NextResponse.json({ ok: true, id: (inserted as { id: string }).id }, { status: 201 });
   }
 }

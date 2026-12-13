@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { wizardSteps, redirectPreview, validDomain } from "../src/lib/infra/domainWizard.ts";
-import { canonicalSiteUrl, configuredSiteOrigin, trustedOrigins, FALLBACK_SITE_URL } from "../src/lib/siteConfig.ts";
+import { canonicalSiteUrl, configuredSiteOrigin, siteOriginForHost, trustedOrigins, FALLBACK_SITE_URL } from "../src/lib/siteConfig.ts";
 
 test("canonical URL ignores unsafe values", () => {
   for (const bad of ["http://a.example", "https://localhost", "https://127.0.0.1", "https://[::1]", "https://x.vercel.app", "https://u:p@a.example", "nonsense", ""]) {
@@ -51,4 +51,14 @@ test("redirect preview refuses anything that is not a pair of different host nam
   for (const [a, b] of [["old.example", "old.example"], ["a; return 200", "b.example"], ["a.example", "b.example\nserver {"], [undefined, "b.example"]]) {
     assert.equal(redirectPreview(a, b), null);
   }
+});
+
+test("a redirect stays on an approved host and never follows an unapproved Host header", () => {
+  const env = { NEXT_PUBLIC_SITE_URL: "https://203.0.113.10", ADDITIONAL_SITE_ORIGINS: "https://it.example.ac.th" };
+  assert.equal(siteOriginForHost("it.example.ac.th", env), "https://it.example.ac.th");
+  assert.equal(siteOriginForHost("IT.example.ac.th:443", env), "https://it.example.ac.th");
+  for (const host of ["evil.example", "it.example.ac.th.evil.example", "it.example.ac.th:8443", "", null]) {
+    assert.equal(siteOriginForHost(host, env), "https://203.0.113.10", String(host));
+  }
+  assert.equal(siteOriginForHost("evil.example", {}), undefined);
 });

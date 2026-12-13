@@ -164,7 +164,7 @@ try {
   await audit("deploy_monitor");
   await shot("desktop-deploy-monitor");
   await go("/dashboard/infrastructure/domains");
-  await waitText("โดเมน");
+  await waitText("ตรวจ DNS ของโดเมน");  // the card, not the sidebar entry that also says "โดเมน"
   // Wizard: type a domain, run the check, open the preview.
   await js("const i = document.querySelector('[aria-label=\"ชื่อโดเมน\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'www.dept.synthetic.test'); i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit()");
   await waitText("DNS ถูกต้อง");

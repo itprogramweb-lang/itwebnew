@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { serverError } from "@/lib/apiError";
 import { hasPermissionFromList, type Permission } from "@/lib/permissions";
 import { getAuthenticatedProfileWithPermissions } from "@/lib/serverAuth";
 import { uploadToCloudinary } from "@/lib/cloudinary";
@@ -124,16 +125,6 @@ export async function POST(request: NextRequest) {
     });
     return NextResponse.json(result);
   } catch (err) {
-    const message =
-      err instanceof Error &&
-      (err.name === "SiteMediaConfigError" || err.name === "SiteMediaUploadError")
-        ? "อัปโหลดไม่สำเร็จ"
-        : err instanceof Error
-          ? err.message
-          : "Upload failed";
-    return NextResponse.json(
-      { error: `อัปโหลดไม่สำเร็จ: ${message}` },
-      { status: 500 }
-    );
+    return serverError("อัปโหลดไม่สำเร็จ", err);
   }
 }
