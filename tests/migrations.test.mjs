@@ -29,6 +29,14 @@ test("new migrations can be run twice", async () => {
   await db.exec(sql("supabase/round51_learning_facilities.sql"));
 });
 
+test("profiles are private: visitors see none, users see themselves, super admins see all", async () => {
+  const visible = async () => (await db.query("select id from profiles order by id")).rows.map((r) => r.id);
+  await asRole("anon", null, async () => assert.deepEqual(await visible(), []));
+  await asRole("authenticated", STUDENT, async () => assert.deepEqual(await visible(), [STUDENT]));
+  await asRole("authenticated", ADMIN, async () => assert.ok((await visible()).includes(STUDENT)));
+  await db.exec(sql("supabase/round53_profiles_private.sql")); // safe to run twice
+});
+
 test("browser roles cannot read or write the integration tables", async () => {
   await db.exec("insert into integration_credentials (id, provider, label, ciphertext, iv, auth_tag, last4) values (gen_random_uuid(), 'gemini', 'x', 'c', 'i', 't', '1234')");
   for (const role of ["anon", "authenticated"]) {
