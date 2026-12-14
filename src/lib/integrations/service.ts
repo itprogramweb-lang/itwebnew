@@ -20,6 +20,7 @@ import { forget, loadStored, publicView, resolveConnection, sealSecrets, setting
 import { CONNECTION_IDS, CONNECTIONS, isConnectionId, missingFields, validateConnection, type ConnectionId } from "./connectionsPolicy";
 import { testConnection } from "./connectionTests";
 import { defaultLineCallbackUrl } from "@/lib/line/oauth";
+import { callBroker } from "@/lib/infra/broker";
 
 export class OpError extends Error {
   constructor(public code: string, message: string, public status = 400) {
@@ -71,7 +72,7 @@ const providerArg = (v: unknown): ProviderId => {
 };
 const modelsOf = (provider: ProviderId, key: string) => listModels(provider, key).catch(() => ({ ok: false, status: 0, models: [] }));
 
-const READS: Record<string, (args: Args) => Promise<unknown>> = {
+const READS: Record<string, (args: Args, actor?: AdminActor) => Promise<unknown>> = {
   async overview() {
     const [ai, line, lm] = await Promise.all([loadAiSettings(), loadLineSettings(), resolveConnection("line_messaging")]);
     const key = await resolveProviderKey(ai.value.provider);
@@ -215,7 +216,7 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
     return { available: history.available && ai.state === "ok", current: { ai: ai.value, line: line.value, jobs }, history: history.rows };
   },
 
-  async connections() {
+  async connections(_args, actor) {
     const site = (process.env.NEXT_PUBLIC_SITE_URL || process.env.SITE_URL || "").replace(/\/+$/, "") || null;
     const items = [];
     let schema: "ok" | "not_installed" | "error" = "ok";
@@ -227,8 +228,11 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
     }
     const history = await optional(db().from("integration_audit_log").select("id,actor_email,action,target,detail,created_at")
       .like("action", "connection.%").order("id", { ascending: false }).limit(60));
+    // Supabase Auth SMTP lives on the host; the broker reports it without secrets. Unavailable is shown as unknown.
+    const smtp = actor ? await callBroker("auth.smtp_status", {}, brokerActor(actor, false, false), 15_000) : null;
     return {
       schema, vaultConfigured: !!vaultKey(), items, history: history.rows,
+      smtpAuth: smtp?.ok ? smtp.data : { unavailable: true, message: smtp?.message ?? "อ่านสถานะจากเซิร์ฟเวอร์ไม่ได้" },
       urls: { lineCallback: defaultLineCallbackUrl(), lineWebhook: site ? `${site}/api/line/webhook` : null, site },
       allowedHosts: allowedHosts(),
     };
@@ -262,6 +266,19 @@ function allowedHosts(): string[] {
     try { if (v) hosts.add(new URL(v).hostname.toLowerCase()); } catch { /* ignore */ }
   }
   return [...hosts];
+}
+
+const brokerActor = (a: AdminActor, fresh: boolean, confirmed: boolean) => ({ ...a, mfaFresh: fresh, confirmed });
+
+function smtpPayload(values: Record<string, string>) {
+  return { host: values.host, port: Number(values.port), encryption: values.encryption, username: values.username, password: values.password,
+    sender_email: values.sender_email, sender_name: values.sender_name ?? "" };
+}
+
+async function brokerOrFail(op: string, args: Args, actor: AdminActor, fresh: boolean, timeout = 30_000) {
+  const r = await callBroker(op, args, brokerActor(actor, fresh, true), timeout);
+  if (!r.ok) throw new OpError(r.error ?? "broker_error", r.message ?? "เซิร์ฟเวอร์ปฏิเสธคำสั่ง", r.status && r.status < 500 ? r.status : 502);
+  return r.data;
 }
 
 function connectionArg(args: Args): ConnectionId {
@@ -353,6 +370,31 @@ const ACTIONS: Record<string, Action> = {
       return { restored: true };
     },
   },
+  "connection.apply": {
+    fresh: true,
+    async run(args, actor) {
+      // SMTP only: hands the saved values to the broker, which needs an active maintenance window, tests the login,
+      // recreates only the auth container and restores the previous settings by itself if auth is not healthy.
+      if (args.id !== "smtp") throw new OpError("bad_args", "นำไปใช้ได้เฉพาะ SMTP");
+      const cur = await storedOrFail("smtp");
+      if (!cur) throw new OpError("not_configured", "ยังไม่ได้ตั้งค่า SMTP", 409);
+      if (!cur.enabled) throw new OpError("disabled", "เปิดใช้งาน SMTP ก่อนจึงนำไปใช้ได้", 409);
+      const values = unseal("smtp", cur);
+      if (!values) throw new OpError("decrypt_failed", "ถอดรหัสไม่ได้ (กุญแจ vault อาจถูกเปลี่ยน)", 409);
+      const job = await brokerOrFail("auth.smtp_apply", smtpPayload(values), actor, true);
+      await audit(actor, "connection.apply", "smtp", { host: values.host, job });
+      return job;
+    },
+  },
+  "connection.apply_rollback": {
+    fresh: true,
+    async run(args, actor) {
+      if (args.id !== "smtp") throw new OpError("bad_args", "ใช้ได้เฉพาะ SMTP");
+      const job = await brokerOrFail("auth.smtp_rollback", {}, actor, true);
+      await audit(actor, "connection.apply_rollback", "smtp", { job });
+      return job;
+    },
+  },
   "connection.test": {
     fresh: false,
     async run(args, actor) {
@@ -363,7 +405,13 @@ const ACTIONS: Record<string, Action> = {
       if (missing.length) throw new OpError("incomplete", `ยังขาด ${missing.join(", ")}`);
       const values = unseal(id, cur);
       if (!values) throw new OpError("decrypt_failed", "ถอดรหัสไม่ได้ (กุญแจ vault อาจถูกเปลี่ยน)", 409);
-      const result = await testConnection(id, values, { callbackUrl: values.callback_url || defaultLineCallbackUrl() });
+      // SMTP is tested from the host by the broker (the web service has no SMTP egress); the others from here.
+      const result = id === "smtp"
+        ? await (async () => {
+          const d = await brokerOrFail("auth.smtp_test", smtpPayload(values), actor, false, 40_000) as { ok: boolean; status: string };
+          return { ok: d.ok, status: d.status, detail: d.ok ? "เข้าสู่ระบบ SMTP ได้จากเซิร์ฟเวอร์ (ไม่ได้ส่งอีเมล)" : `SMTP ไม่ผ่าน: ${d.status}`, checks: [{ name: "เข้าสู่ระบบ SMTP จากเซิร์ฟเวอร์", ok: d.ok, note: d.status }] };
+        })()
+        : await testConnection(id, values, { callbackUrl: values.callback_url || defaultLineCallbackUrl() });
       const last_test = { ok: result.ok, status: result.status, at: new Date().toISOString() };
       await writeConnection(id, { ...cur, last_test }, null);
       await audit(actor, "connection.test", id, { ok: result.ok, status: result.status });
@@ -594,4 +642,4 @@ const ACTIONS: Record<string, Action> = {
 
 export const isReadOp = (op: string) => Object.hasOwn(READS, op);
 export const getAction = (op: string): Action | null => (Object.hasOwn(ACTIONS, op) ? ACTIONS[op] : null);
-export const runRead = (op: string, args: Args) => READS[op](args);
+export const runRead = (op: string, args: Args, actor?: AdminActor) => READS[op](args, actor);

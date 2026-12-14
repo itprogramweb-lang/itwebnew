@@ -1,5 +1,6 @@
 "use client";
 // Connection settings (LINE Login, LINE Messaging, Brevo, SMTP). Secrets are write-only: the server never returns them.
+import Link from "next/link";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import s from "@/frontend/infrastructure/infra.module.css";
@@ -17,12 +18,47 @@ type Data = {
   schema: "ok" | "not_installed" | "error"; vaultConfigured: boolean; items: View[];
   history: { id: number; actor_email: string | null; action: string; target: string | null; detail: Record<string, unknown> | null; created_at: string }[];
   urls: { lineCallback: string | null; lineWebhook: string | null; site: string | null }; allowedHosts: string[];
+  smtpAuth: SmtpAuth;
 };
+type SmtpAuth = {
+  unavailable?: boolean; message?: string; configured?: boolean; maintenanceActive?: boolean; authHealthy?: boolean; previousAvailable?: boolean;
+  current?: { host?: string; port?: string; sender_email?: string; sender_name?: string; user_set?: boolean } | null;
+  last?: { at: string; status: string; host?: string } | null;
+  job?: { type: string; state: string; error?: string | null; steps?: { name: string; state: string }[]; createdAt: string } | null;
+};
+const APPLY_TH: Record<string, string> = { applied: "นำไปใช้สำเร็จ", rolled_back: "ไม่สำเร็จ — คืนค่าเดิมแล้ว", rollback_failed: "ไม่สำเร็จ และคืนค่าไม่สำเร็จ (ต้องตรวจทันที)", restored_previous: "คืนค่าก่อนหน้าแล้ว" };
 type Test = { ok: boolean; status: string; detail: string; checks: { name: string; ok: boolean | null; note?: string }[] };
 
 const TONE: Record<string, string> = { not_configured: "unknown", incomplete: "degraded", disabled: "unknown", configured_untested: "degraded", test_failed: "offline", verified: "healthy" };
 
-function ConnectionCard({ v, disabled, urls }: { v: View; disabled: boolean; urls: Data["urls"] }) {
+function SmtpApply({ v, a, disabled }: { v: View; a: SmtpAuth; disabled: boolean }) {
+  const { confirm } = useStudio();
+  if (a.unavailable) return <Notice tone="warn" title="อ่านสถานะ SMTP ของ Supabase Auth ไม่ได้">{a.message} — การนำไปใช้ต้องใช้ infrastructure broker</Notice>;
+  const running = a.job && (a.job.state === "queued" || a.job.state === "running");
+  return (
+    <div className="space-y-3" data-testid="smtp-apply">
+      <Notice tone={a.configured ? "ok" : "warn"} title={a.configured ? "Supabase Auth ใช้ SMTP จริงแล้ว" : "Supabase Auth ยังไม่มี SMTP ที่ใช้งานได้"}>
+        อีเมลรีเซ็ตรหัสผ่านส่งโดย Supabase Auth ค่าปัจจุบัน: {a.current?.host ?? "—"}:{a.current?.port ?? "—"} ผู้ส่ง {a.current?.sender_email ?? "—"}
+        {a.last ? ` · ล่าสุด ${when(a.last.at)}: ${APPLY_TH[a.last.status] ?? a.last.status}` : ""}
+      </Notice>
+      {a.job && <p className={cn("text-xs", s.muted)}>งานล่าสุด: {a.job.type === "auth.smtp_apply" ? "นำไปใช้" : "คืนค่า"} — {a.job.state}{a.job.error ? ` (${a.job.error})` : ""}
+        {a.job.steps?.length ? ` · ${a.job.steps[a.job.steps.length - 1].name}` : ""}</p>}
+      {!a.maintenanceActive && <p className={cn("text-xs", s.muted)}>ต้องเปิดช่วงบำรุงรักษาก่อน: ศูนย์ควบคุมเซิร์ฟเวอร์ → <Link className="underline" href="/dashboard/infrastructure/maintenance">ศูนย์บำรุงรักษา</Link> → ตั้งช่วงเวลา (auth จะหยุดประมาณ 10–30 วินาที)</p>}
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={cn(s.btn, s.btnPrimary)} disabled={disabled || !!running || !a.maintenanceActive || !v.enabled || v.missing.length > 0 || !v.lastTest?.ok}
+          title={!v.lastTest?.ok ? "ต้องทดสอบการเชื่อมต่อผ่านก่อน" : undefined}
+          onClick={() => confirm({ op: "connection.apply", args: { id: "smtp" }, fresh: true, danger: true, title: "นำ SMTP ไปใช้กับ Supabase Auth",
+            description: "เซิร์ฟเวอร์จะทดสอบเข้าสู่ระบบ SMTP สำรองค่าเดิม แล้วสร้าง container auth ใหม่ (เฉพาะ auth หยุดประมาณ 10–30 วินาที) ถ้า auth ไม่ healthy จะคืนค่าเดิมเอง" })}>
+          {running ? "กำลังทำงาน…" : "นำไปใช้กับ Supabase Auth"}</button>
+        {a.previousAvailable && <button type="button" className={cn(s.btn, s.btnDanger)} disabled={disabled || !!running || !a.maintenanceActive}
+          onClick={() => confirm({ op: "connection.apply_rollback", args: { id: "smtp" }, fresh: true, danger: true, title: "คืนค่า SMTP ก่อนหน้าของ Supabase Auth",
+            description: "คืนไฟล์ตั้งค่าก่อนการนำไปใช้ครั้งล่าสุด แล้วสร้าง container auth ใหม่ (เฉพาะ auth)" })}>คืนค่าก่อนหน้า</button>}
+      </div>
+    </div>
+  );
+}
+
+function ConnectionCard({ v, disabled, urls, smtpAuth }: { v: View; disabled: boolean; urls: Data["urls"]; smtpAuth: SmtpAuth }) {
   const { confirm } = useStudio();
   const [form, setForm] = useState<Record<string, string>>(() => Object.fromEntries(v.fields.map((f) => [f.key, f.secret ? "" : f.value ?? ""])));
   const [test, setTest] = useState<Test | null>(null);
@@ -74,12 +110,7 @@ function ConnectionCard({ v, disabled, urls }: { v: View; disabled: boolean; url
           {test && <ul className="mt-2 space-y-0.5">{test.checks.map((c) => <li key={c.name}>{c.ok === true ? "✓" : c.ok === false ? "✗" : "?"} {c.name}{c.note ? ` — ${c.note}` : ""}</li>)}</ul>}
         </div>
       )}
-      {v.id === "smtp" && (
-        <div className="mt-4"><Notice tone="warn" title="ยังต้องนำไปใช้กับ Supabase Auth">
-          อีเมลรีเซ็ตรหัสผ่านส่งโดย Supabase Auth ซึ่งอ่านค่า SMTP ตอนเริ่ม container auth การบันทึกที่นี่จึงยังไม่เปลี่ยนการส่งอีเมลจริง
-          {v.applied ? ` (นำไปใช้ล่าสุด ${when(v.applied.at)}: ${v.applied.status})` : " — ยังไม่เคยนำไปใช้"} ต้องทำในช่วงบำรุงรักษาที่เจ้าของอนุมัติ (auth หยุดประมาณ 10–30 วินาที)
-        </Notice></div>
-      )}
+      {v.id === "smtp" && <div className="mt-4"><SmtpApply v={v} a={smtpAuth} disabled={disabled} /></div>}
     </Card>
   );
 }
@@ -94,7 +125,7 @@ export function ConnectionsPage() {
           {d.schema === "not_installed" && <Notice tone="block" title="ยังไม่ได้ติดตั้ง migration">ต้องใช้ <code>supabase/round55_integration_connections.sql</code> (เจ้าของ apply หลังตรวจ backup) ระหว่างนี้ระบบใช้ค่าจากเซิร์ฟเวอร์ตามเดิม</Notice>}
           {!d.vaultConfigured && <Notice tone="block" title="ยังไม่มีกุญแจ vault">เซิร์ฟเวอร์ยังไม่มี INTEGRATION_VAULT_KEY จึงบันทึกค่าลับไม่ได้</Notice>}
           <Notice tone="info">กรอกค่าในหน้านี้โดยตรง ห้ามส่ง credential ทางแชตหรืออีเมล ค่าที่เป็นความลับจะถูกเข้ารหัสและไม่แสดงกลับมาอีก การล้างค่าไม่ลบบัญชีผู้ใช้หรือการผูกบัญชี LINE</Notice>
-          {d.items.map((v) => <ConnectionCard key={`${v.id}-${v.updatedAt ?? "none"}`} v={v} disabled={disabled} urls={d.urls} />)}
+          {d.items.map((v) => <ConnectionCard key={`${v.id}-${v.updatedAt ?? "none"}`} v={v} disabled={disabled} urls={d.urls} smtpAuth={d.smtpAuth} />)}
           <Card title="ประวัติการเปลี่ยนแปลงการเชื่อมต่อ">
             <Table head={["เวลา", "ผู้ทำ", "การทำรายการ", "ระบบ", "รายละเอียด"]} empty="ยังไม่มีการเปลี่ยนแปลง"
               rows={d.history.map((h) => [when(h.created_at), h.actor_email ?? "—", h.action, h.target ?? "—", <span key="d" className="text-xs break-all">{h.detail ? JSON.stringify(h.detail) : ""}</span>])} />

@@ -69,9 +69,10 @@ def imports_of(text):
     return {a or b for a, b in IMPORT_RX.findall(text)}
 
 
-def secret_hits(text, policy):
+def secret_hits(text, policy, kind="secret_patterns"):
+    """secret_patterns: vendor-specific formats -> blocked. suspect_patterns: generic assignments -> manual review."""
     hits = []
-    for name, rx in policy["secret_patterns"].items():
+    for name, rx in (policy.get(kind) or {}).items():
         if re.search(rx, text):
             hits.append(name)
     return hits
@@ -149,6 +150,13 @@ def classify(changes, policy, context=None):
                 rec.update(decision="blocked", reason="secret_like:" + ",".join(hits))
                 blocked.append(rec)
         if rec["decision"] == "blocked":
+            files.append(rec); continue
+        added = "\n".join(added_lines(text_of(ch.get("old")), text_of(ch["new"]))) if text_of(ch.get("new")) is not None else ""
+        if ch.get("patch"):
+            added += "\n" + "\n".join(l[1:] for l in ch["patch"].splitlines() if l.startswith("+"))
+        suspect = secret_hits(added, policy, "suspect_patterns")
+        if suspect:  # looks like a credential assignment: a human must look, but it is not proof of a leaked secret
+            rec.update(reason="possible_secret_review:" + ",".join(suspect), rule="secret_review")
             files.append(rec); continue
         manual = next((m for m in policy["manual_rules"] if match(path, m["paths"]) or
                        (ch.get("previous_path") and match(ch["previous_path"], m["paths"]))), None)
