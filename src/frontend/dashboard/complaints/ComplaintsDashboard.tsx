@@ -269,7 +269,7 @@ const selectedAttachmentUrls = useMemo(
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-        {loading ? (
+        {loading && items.length === 0 ? (
   <EmptyRow colSpan={8} label="กำลังโหลดข้อร้องเรียน..." />
 ) : filtered.length === 0 ? (
   <EmptyRow colSpan={8} />

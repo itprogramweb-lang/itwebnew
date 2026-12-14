@@ -632,7 +632,7 @@ export default function ProgramsDashboard() {
         </thead>
 
         <tbody className="divide-y divide-slate-100">
-          {loading ? (
+          {loading && items.length === 0 ? (
             <EmptyRow colSpan={6} label="กำลังโหลดหลักสูตร..." />
           ) : filtered.length === 0 ? (
             <EmptyRow colSpan={6} />

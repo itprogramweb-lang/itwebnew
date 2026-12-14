@@ -417,7 +417,7 @@ export default function NavigationDashboard({ embedded = false }: { embedded?: b
         />
       </SearchFilter>
 
-      {loading ? (
+      {loading && items.length === 0 ? (
         <div className="rounded-2xl border border-slate-100 bg-white p-10 text-center text-sm text-slate-500">
           กำลังโหลด...
         </div>

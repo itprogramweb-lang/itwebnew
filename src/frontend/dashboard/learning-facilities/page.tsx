@@ -542,7 +542,7 @@ export default function LearningFacilitiesDashboard() {
                 />
             </SearchFilter>
 
-            {loading ? (
+            {loading && items.length === 0 ? (
                 <div className="bg-white border border-slate-100 rounded-2xl p-10 text-center text-sm text-slate-500">
                     กำลังโหลด...
                 </div>

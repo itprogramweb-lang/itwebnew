@@ -26,8 +26,24 @@ export function HybridStatus({ st, repo, running, previous, secondary, stale }: 
   const mode = st.release_run?.path ?? (cls?.decision === "auto" ? "auto" : cls?.decision ? "manual" : null);
   const upToDate = st.result === "up_to_date";
   const pr = /pull request #(\d+)/i.exec(st.candidate_message ?? "")?.[1];
+  const attention = !!target || phase === "blocked" || phase === "rejected" || phase === "failed";
   return (
-    <Section title="Hybrid Auto Deploy" note={stale ? "ข้อมูลไม่สด (Stale)" : PHASE_TH[phase][0]} testid="deploy-hybrid">
+    <>
+    {target && (
+      // Always visible (never inside a collapsed section): the owner must see it without looking for it.
+      <div className={cn(s.card, "space-y-3")} data-testid="approval-notice">
+        <Notice tone="warn" title="ต้องอนุมัติผ่าน GitHub">{OWNER_ACCOUNT_NOTICE}</Notice>
+        <div className="flex flex-wrap items-center gap-3">
+          <a className={cn(s.btn, s.btnPrimary)} href={target.url} target="_blank" rel="noopener noreferrer" data-testid="approval-link">
+            <ExternalLink className="w-4 h-4" />ไปยังหน้าอนุมัติบน GitHub
+          </a>
+          <span className={cn("text-xs", s.muted)}>{target.th}</span>
+        </div>
+        <KV rows={[["PR", pr ? `#${pr}` : "—"], ["Commit", shortSha(st.candidate_head ?? null)], ["Workflow run", run ? `#${run.number ?? run.id}` : "—"],
+          ["Environment", "candidate-release"], ["เหตุผลที่ต้องอนุมัติ", reasonList(cls).slice(0, 3).join(" · ") || dec[0]], ["CI", ci[0]], ["สถานะล่าสุด", run?.status ?? "—"]]} />
+      </div>
+    )}
+    <Section title="Hybrid Auto Deploy" note={stale ? "ข้อมูลไม่สด (Stale)" : PHASE_TH[phase][0]} testid="deploy-hybrid" defaultOpen={attention}>
       <div className="grid gap-4 xl:grid-cols-2">
         <Card title="สถานะการ Deploy" icon={<ListChecks className="w-4 h-4" />}>
           <KV rows={[
@@ -48,17 +64,6 @@ export function HybridStatus({ st, repo, running, previous, secondary, stale }: 
           {st.hybrid_enabled === false && <p className={cn("text-xs mt-3", s.muted)}>Hybrid auto deploy ปิดอยู่ (ไม่มี flag บน PRIMARY): ทุก release ต้องอนุมัติ</p>}
         </Card>
         <Card title="เหตุผลการจำแนกความเสี่ยง" icon={<ShieldAlert className="w-4 h-4" />}>
-          {target && (
-            <div className="space-y-3 mb-4" data-testid="approval-notice">
-              <Notice tone="warn" title="ต้องอนุมัติผ่าน GitHub">{OWNER_ACCOUNT_NOTICE}</Notice>
-              <a className={cn(s.btn, s.btnPrimary)} href={target.url} target="_blank" rel="noopener noreferrer" data-testid="approval-link">
-                <ExternalLink className="w-4 h-4" />ไปยังหน้าอนุมัติบน GitHub
-              </a>
-              <p className={cn("text-xs", s.muted)}>{target.th}</p>
-              <KV rows={[["PR", pr ? `#${pr}` : "—"], ["Commit", shortSha(st.candidate_head ?? null)], ["Workflow run", run ? `#${run.number ?? run.id}` : "—"],
-                ["Environment", "candidate-release"], ["CI", ci[0]], ["สถานะล่าสุด", run?.status ?? "—"]]} />
-            </div>
-          )}
           {st.unauthorized_approvals?.length ? (
             <Notice tone="bad" title="การอนุมัติไม่ถูกนับ">บัญชี {st.unauthorized_approvals.join(", ")} ไม่อยู่ในรายชื่อผู้อนุมัติที่ controller เชื่อถือ</Notice>
           ) : null}
@@ -76,6 +81,7 @@ export function HybridStatus({ st, repo, running, previous, secondary, stale }: 
         </Card>
       </div>
     </Section>
+    </>
   );
 }
 
