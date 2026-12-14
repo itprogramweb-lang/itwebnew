@@ -1,4 +1,5 @@
 import "server-only";
+import { resolveConnection } from "@/lib/integrations/connections";
 
 const BREVO_EMAIL_ENDPOINT = "https://api.brevo.com/v3/smtp/email";
 const DEFAULT_SENDER_NAME = "สาขาเทคโนโลยีสารสนเทศ";
@@ -21,9 +22,10 @@ export type BrevoSendEmailResult =
 export async function sendBrevoTransactionalEmail(
   input: BrevoSendEmailInput
 ): Promise<BrevoSendEmailResult> {
-  const apiKey = process.env.BREVO_API_KEY;
-  const senderEmail = process.env.BREVO_SENDER_EMAIL;
-  const senderName = process.env.BREVO_SENDER_NAME || DEFAULT_SENDER_NAME;
+  const brevo = await resolveConnection("brevo");
+  const apiKey = brevo.enabled ? brevo.values.api_key : undefined;
+  const senderEmail = brevo.enabled ? brevo.values.sender_email : undefined;
+  const senderName = (brevo.enabled && brevo.values.sender_name) || DEFAULT_SENDER_NAME;
 
   if (!apiKey || !senderEmail) {
     return { status: "skipped", reason: "missing_env" };

@@ -43,6 +43,18 @@ const deployFixture = {
   comparison: { candidate: sha("c"), production: sha("a"), previousProduction: null, state: "deployment_failed", primaryBuildId: "itweb-synthetic", secondary: { status: "ok", buildIdMatches: true, at: iso(-600_000) }, compareUrl: `https://github.com/synthetic/site/compare/${"a".repeat(12)}...${"c".repeat(12)}`, releaseMismatch: false },
   lastSuccess: { at: iso(-3_600_000) }, lastFailure: { at: iso(-2_000), result: "stage_next_build_failed" },
 };
+// Hybrid deploy: a merged release that the trusted classifier marked manual and that waits for the GitHub approval.
+const waitingFixture = {
+  ...deployFixture, running: false, diagnosis: null,
+  status: { candidate_head: sha("d"), candidate_message: "Merge pull request #21 from synthetic/x", deployed_commit: sha("a"), deployed_release: "app-synthetic-release",
+    result: "waiting_for_release_authorization: approve 'Review deployments' -> candidate-release on the latest candidate run", checkedAt: iso(-30_000), hybrid_enabled: true,
+    classification: { decision: "manual", final: false, base_commit: sha("a"), policy_version: "hybrid-synthetic", file_count: 2,
+      reasons: [{ path: "src/lib/auth.ts", reason: "authentication/authorization/MFA/session", rule: "auth_security" }] },
+    latest_run: { id: 4242, number: 99, status: "waiting", conclusion: null, url: "https://github.com/synthetic/site/actions/runs/4242",
+      jobs: { verify: { status: "completed", conclusion: "success" }, attest_candidate_release: { status: "waiting", conclusion: null } } } },
+  records: [{ deployment_id: "run-25-synthetic", commit: sha("a"), mode: "auto", result: "success", pr: 20, run_id: 25, started_at: iso(-3_700_000), ended_at: iso(-3_600_000),
+    seconds: 540, classification: { decision: "auto", policy_version: "hybrid-synthetic", reasons: [] }, approval: { status: "not_required" }, primary: "active_and_healthy", secondary: "synced_after_deploy", rollback: "not_needed" }],
+};
 const deployLogs = { unit: "controller", count: 3, limit: 500, sanitized: true, observedAt: iso(0), lines: [
   { at: iso(-170_000), severity: "info", phase: "deploy", text: "deploy_start commit c" },
   { at: iso(-5_000), severity: "error", phase: "build", text: "Failed to compile. Module not found token=[ซ่อน]" },
@@ -163,6 +175,21 @@ try {
   await sleep(600);
   await audit("deploy_monitor");
   await shot("desktop-deploy-monitor");
+  // Hybrid Auto Deploy: waiting manual approval -> owner notice and a direct link to that run.
+  FIXTURES.deployment = waitingFixture;
+  await go("/dashboard/infrastructure/deploy");
+  checks.hybrid_waiting_shown = await waitText("ต้องอนุมัติ (Manual Approval)");
+  checks.hybrid_owner_notice = await js("return document.querySelector('[data-testid=approval-notice]')?.innerText.includes('บัญชี GitHub เจ้าของของสาขาที่ใช้อีเมล IT ไม่ใช่บัญชีส่วนตัว') === true");
+  checks.hybrid_direct_run_link = await js("const a=document.querySelector('[data-testid=approval-link]'); return a?.innerText.includes('ไปยังหน้าอนุมัติบน GitHub') && a.href === 'https://github.com/synthetic/site/actions/runs/4242'");
+  checks.hybrid_reason = await js("return document.body.innerText.includes('src/lib/auth.ts')");
+  checks.hybrid_records = await js("return document.querySelectorAll('[data-testid=deploy-records] > li').length === 1");
+  checks.deploy_title = await js("return [...document.querySelectorAll('h2')].some(h => h.innerText.trim() === 'Deploy')");
+  checks.deploy_menu_label = await js("const t=[...document.querySelectorAll('a[href=\"/dashboard/infrastructure/deploy\"]')].map(a=>a.innerText.trim()); return t.includes('Deploy') && !document.body.innerText.includes('การเผยแพร่เว็บไซต์')");
+  checks.hybrid_overflow_px = await overflow();
+  await sleep(600);
+  await audit("deploy_hybrid");
+  await shot("desktop-deploy-hybrid");
+  FIXTURES.deployment = deployFixture;
   await go("/dashboard/infrastructure/domains");
   await waitText("ตรวจ DNS ของโดเมน");  // the card, not the sidebar entry that also says "โดเมน"
   // Wizard: type a domain, run the check, open the preview.

@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
   const state = request.nextUrl.searchParams.get("state");
 
-  if (!getLineLoginEnv() || !code || !state) {
+  if (!(await getLineLoginEnv()) || !code || !state) {
     return NextResponse.redirect(buildRedirect("/dashboard", "error"));
   }
 

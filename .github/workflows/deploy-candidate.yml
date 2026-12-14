@@ -45,7 +45,7 @@ jobs:
         run: python3 scripts/check_repo_safety.py
 
       - name: Test repository safety guard
-        run: python3 -m unittest scripts.test_repo_safety scripts.test_release_artifact -v
+        run: python3 -m unittest scripts.test_repo_safety scripts.test_release_artifact scripts.test_release_risk -v
 
       - name: Test Candidate loopback route policy
         run: node --test scripts/test_candidate_route_config.cjs
@@ -103,16 +103,66 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  classify:
+    # Hybrid deploy: chooses which attestation job runs. This repository copy is ADVISORY only. The deploy controller
+    # on PRIMARY re-classifies the exact verified artifact with its own root-owned policy against the commit that
+    # really serves production, and refuses an auto release it does not itself classify as auto. A pull request that
+    # edits this classifier or this workflow is classified manual by that trusted copy.
+    if: github.ref == 'refs/heads/candidate' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      decision: ${{ steps.risk.outputs.decision }}
+    steps:
+      - name: Check out source with history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Classify the pushed change
+        id: risk
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: python3 scripts/release_risk.py "${BEFORE}" "${GITHUB_SHA}" --github-output "${GITHUB_OUTPUT}"
+
   attest_candidate_release:
-    # Signing is intentionally separated from PR validation. The GitHub
-    # environment must have a required reviewer before this job can mint an
-    # OIDC signing certificate or write repository attestations. Runs after a
-    # merge (push to candidate) and waits for "Review deployments" approval.
-    if: github.ref == 'refs/heads/candidate' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    needs: verify
+    # MANUAL path. Signing waits for a required reviewer on the protected environment candidate-release.
+    # Runs for workflow_dispatch (always manual) and for pushes the classifier did not mark auto (also when it failed).
+    if: >-
+      !cancelled() && needs.verify.result == 'success' && github.ref == 'refs/heads/candidate' &&
+      (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && needs.classify.outputs.decision != 'auto'))
+    needs: [verify, classify]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: candidate-release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+    steps:
+      - name: Download the exact artifact from this workflow run
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: candidate-${{ github.sha }}
+          path: ${{ runner.temp }}/candidate-artifact
+
+      - name: Create GitHub artifact attestation
+        uses: actions/attest@508db95dd578ae2727ebd6217d5ba78e4fbda05d # v4.2.1
+        with:
+          subject-path: ${{ runner.temp }}/candidate-artifact/release.tar
+
+  attest_candidate_auto:
+    # AUTO path (low-risk pushes only, no reviewer). An attestation here is provenance, not authorization: the
+    # controller deploys it only when its trusted classifier independently returns auto for the exact artifact.
+    if: >-
+      !cancelled() && needs.verify.result == 'success' && github.ref == 'refs/heads/candidate' &&
+      github.event_name == 'push' && needs.classify.outputs.decision == 'auto'
+    needs: [verify, classify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: candidate-auto
     permissions:
       contents: read
       id-token: write

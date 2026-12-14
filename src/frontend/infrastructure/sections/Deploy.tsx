@@ -2,6 +2,8 @@
 import { useState } from "react";
 import DeployMonitor, { Section, type MonitorData } from "./DeployMonitor";
 import DeployHistory from "./DeployHistory";
+import { DeployRecords, HybridStatus } from "./DeployHybrid";
+import type { ControllerStatus, DeployRecord } from "@/lib/infra/hybridDeploy";
 import type { DeployReport, JournalEvent } from "@/lib/infra/deployHistory";
 import { CheckCircle2, CircleDashed, GitBranch, GitCommitHorizontal, History, Loader2, PlayCircle, RotateCcw, ShieldCheck, Undo2, XCircle, Ban } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -15,7 +17,8 @@ type Journal = JournalEvent & { actor?: string };
 type StageEv = { file: string; commit: string; runId: number; event: string; at: string; stageSeconds: number; buildSeconds: number; routes: Record<string, number> | null; browser: Record<string, unknown> | null; backendAcceptance: Record<string, unknown> | null; productionBuild: { release_id: string; build_id: string; activated: boolean } };
 type Deploy = MonitorData & {
   repository: string; branch: string; resultTh: string; enabled: boolean;
-  status: { candidate_head?: string; checkedAt?: string; deployed_commit?: string | null; deployed_release?: string | null; result?: string };
+  status: ControllerStatus;
+  records?: DeployRecord[];
   timer: { last: string | null; next: string | null; lastResult: string } | null;
   activeWorkingDirectory: string; releases: Release[]; journal: Journal[];
   history: { state: string; commit: string; releaseId: string; buildId: string; previous: string | null; failure: string | null; rollback: unknown; actor: string | null }[];
@@ -46,7 +49,7 @@ export default function Deploy() {
   const waiting = String(x.status.result ?? "").startsWith("waiting_for_release_authorization");
   return (
     <div className="space-y-4">
-      <PageHeader title="การเผยแพร่เว็บไซต์" subtitle="GitHub → CI → อนุมัติ → attestation → staging → production อัตโนมัติ (ไม่มีการคัดลอกไฟล์ด้วยมือ)"
+      <PageHeader title="Deploy" subtitle="GitHub → CI → จำแนกความเสี่ยง → Auto หรืออนุมัติ → attestation → staging → production (ไม่มีการคัดลอกไฟล์ด้วยมือ)"
         actions={<>
           <Updated at={d.at} />
           <button type="button" className={cn(s.btn, s.btnPrimary)} onClick={() => ctx.runAction({
@@ -57,11 +60,15 @@ export default function Deploy() {
           })}><PlayCircle className="w-4 h-4" />ตรวจ release ตอนนี้</button>
         </>} />
 
+      <HybridStatus st={x.status} repo={x.repository} running={x.running} previous={x.comparison.previousProduction}
+        secondary={x.comparison.secondary.status} stale={!!d.at && ctx.now - d.at > 120_000} />
+
       <DeployMonitor x={x} at={d.at} refresh={d.refresh} />
 
       <DeployHistory rows={{ journal: x.journal, reports: x.reports, running: x.running }} repo={x.repository}
         current={{ commit: x.comparison.candidate, pr: x.pullRequest }} live={x.comparison.production}
         secondary={x.comparison.secondary.status} />
+      <DeployRecords rows={x.records ?? []} repo={x.repository} />
 
       <Section title="ด่านความปลอดภัยและหลักฐาน staging" note={x.gates ? `ผ่าน ${Object.values(x.gates).filter(Boolean).length}/${Object.keys(x.gates).length} ด่าน` : "ยังไม่มีข้อมูล"} testid="deploy-gates">
       <div className="grid gap-4 xl:grid-cols-2">

@@ -10,10 +10,11 @@ import { useSharedTheme } from "@/frontend/workspace/prefs";
 import { api, StudioContext, type Confirm, type StudioCtx } from "./data";
 import { GROUPS } from "./sections";
 import { HistoryPage, JobsPage, LinePage, OverviewPage, SettingsPage, WebhooksPage } from "./pages-line";
+import { ConnectionsPage } from "./pages-connections";
 import { CredentialsPage, PromptsPage, ProvidersPage, TestPage, UsagePage } from "./pages-ai";
 
 const PAGES: Record<string, () => React.ReactNode> = {
-  overview: () => <OverviewPage />, line: () => <LinePage />, jobs: () => <JobsPage />, webhooks: () => <WebhooksPage />,
+  overview: () => <OverviewPage />, connections: () => <ConnectionsPage />, line: () => <LinePage />, jobs: () => <JobsPage />, webhooks: () => <WebhooksPage />,
   providers: () => <ProvidersPage />, credentials: () => <CredentialsPage />, prompts: () => <PromptsPage />, test: () => <TestPage />,
   usage: () => <UsagePage />, history: () => <HistoryPage />, settings: () => <SettingsPage />,
 };

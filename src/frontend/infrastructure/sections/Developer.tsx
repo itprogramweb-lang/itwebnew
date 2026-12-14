@@ -73,7 +73,7 @@ export default function Developer() {
   return (
     <div className="space-y-4">
       <Card title="การเผยแพร่ปัจจุบัน">
-        <KV rows={[["สถานะ", deploy ? <StatusPill key="s" status={deploy.status} /> : "ไม่มีข้อมูล"], ["รายละเอียด", deploy?.detail ?? "ดูหน้าการเผยแพร่เว็บไซต์"], ["ข้อมูลเมื่อ", <Updated key="u" at={at} />]]} />
+        <KV rows={[["สถานะ", deploy ? <StatusPill key="s" status={deploy.status} /> : "ไม่มีข้อมูล"], ["รายละเอียด", deploy?.detail ?? "ดูหน้า Deploy"], ["ข้อมูลเมื่อ", <Updated key="u" at={at} />]]} />
       </Card>
       <ProjectStatus />
       <Card title="ลิงก์สำหรับพัฒนา">

@@ -1,4 +1,5 @@
 import "server-only";
+import { connectionValue } from "@/lib/integrations/connections";
 
 const LINE_PUSH_MESSAGE_ENDPOINT = "https://api.line.me/v2/bot/message/push";
 
@@ -11,7 +12,7 @@ export async function sendLinePushTextMessage(
   lineUserId: string,
   text: string
 ): Promise<LinePushMessageResult> {
-  const accessToken = process.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN;
+  const accessToken = await connectionValue("line_messaging", "channel_access_token");
 
   if (!accessToken) {
     return { status: "skipped", reason: "missing_env" };

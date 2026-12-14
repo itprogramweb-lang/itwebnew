@@ -68,8 +68,16 @@ export function useInfra<T>(op: string, args?: Record<string, unknown>, opts?: {
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
+    let inflight = false; // a slow read is never overlapped by the next poll, so an older answer cannot replace a newer one
     const load = async () => {
-      const r: ApiResult<T> = await infraGet<T>(op, JSON.parse(argsKey) as Record<string, unknown>);
+      if (inflight) return;
+      inflight = true;
+      let r: ApiResult<T>;
+      try {
+        r = await infraGet<T>(op, JSON.parse(argsKey) as Record<string, unknown>);
+      } finally {
+        inflight = false;
+      }
       if (cancelled) return;
       setState((s) => (r.ok
         ? { data: r.data, loading: false, at: Date.now(), status: r.status }
