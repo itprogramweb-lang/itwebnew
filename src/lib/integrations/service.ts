@@ -16,6 +16,10 @@ import {
   credentialContext, isMissingSchema, loadActivePrompt, loadAiSettings, loadLineSettings, loadUsage, resolveProviderKey, vaultKey, type DbError,
 } from "./store";
 import { isPlausibleApiKey, open, seal } from "./vault";
+import { forget, loadStored, publicView, resolveConnection, sealSecrets, settingKey, unseal, type StoredConnection } from "./connections";
+import { CONNECTION_IDS, CONNECTIONS, isConnectionId, missingFields, validateConnection, type ConnectionId } from "./connectionsPolicy";
+import { testConnection } from "./connectionTests";
+import { defaultLineCallbackUrl } from "@/lib/line/oauth";
 
 export class OpError extends Error {
   constructor(public code: string, message: string, public status = 400) {
@@ -38,7 +42,6 @@ async function audit(actor: AdminActor, action: string, target: string | null, d
   check(error);
 }
 
-const present = (name: string) => !!process.env[name]?.trim();
 
 /** Rows of an optional table: an absent table is reported, never faked. */
 async function optional<T>(query: PromiseLike<{ data: T[] | null; error: DbError; count?: number | null }>) {
@@ -51,7 +54,7 @@ async function optional<T>(query: PromiseLike<{ data: T[] | null; error: DbError
 }
 
 async function lineCheck(path: string) {
-  const token = process.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN;
+  const token = (await resolveConnection("line_messaging")).values.channel_access_token;
   if (!token) return { ok: false, status: null as number | null, body: null as Record<string, unknown> | null };
   try {
     const res = await fetch(`https://api.line.me/v2/bot/${path}`, { headers: { Authorization: `Bearer ${token}` }, redirect: "error", signal: AbortSignal.timeout(10_000) });
@@ -70,7 +73,7 @@ const modelsOf = (provider: ProviderId, key: string) => listModels(provider, key
 
 const READS: Record<string, (args: Args) => Promise<unknown>> = {
   async overview() {
-    const [ai, line] = await Promise.all([loadAiSettings(), loadLineSettings()]);
+    const [ai, line, lm] = await Promise.all([loadAiSettings(), loadLineSettings(), resolveConnection("line_messaging")]);
     const key = await resolveProviderKey(ai.value.provider);
     const since = new Date(Date.now() - 24 * 3600_000).toISOString();
     const [requests, events, drafts] = await Promise.all([
@@ -84,8 +87,8 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
       ai: { enabled: getAiNewsEnabled() && ai.value.enabled, freeOnly: ai.value.freeOnly, model: ai.value.primaryModel ?? getGeminiModel(), keySource: key.source },
       line: {
         newsEnabled: line.value.newsEnabled,
-        messagingToken: present("LINE_MESSAGING_CHANNEL_ACCESS_TOKEN"),
-        channelSecret: present("LINE_MESSAGING_CHANNEL_SECRET"),
+        messagingToken: !!lm.values.channel_access_token,
+        channelSecret: !!lm.values.channel_secret,
         lastEventAt: events.available ? (events.rows[0] as { created_at?: string } | undefined)?.created_at ?? null : null,
         eventsAvailable: events.available,
       },
@@ -168,7 +171,7 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
     return {
       available: rows.available,
       total: rows.count,
-      signatureConfigured: present("LINE_MESSAGING_CHANNEL_SECRET"),
+      signatureConfigured: !!(await resolveConnection("line_messaging")).values.channel_secret,
       path: "/api/line/webhook",
       events: rows.rows.map((r) => {
         const e = r as Record<string, unknown>;
@@ -212,6 +215,25 @@ const READS: Record<string, (args: Args) => Promise<unknown>> = {
     return { available: history.available && ai.state === "ok", current: { ai: ai.value, line: line.value, jobs }, history: history.rows };
   },
 
+  async connections() {
+    const site = (process.env.NEXT_PUBLIC_SITE_URL || process.env.SITE_URL || "").replace(/\/+$/, "") || null;
+    const items = [];
+    let schema: "ok" | "not_installed" | "error" = "ok";
+    for (const id of CONNECTION_IDS) {
+      const [cur, prev] = await Promise.all([loadStored(id), loadStored(id, true)]);
+      if (cur.state !== "ok") schema = cur.state;
+      const env = await resolveConnection(id);
+      items.push({ ...publicView(id, cur.value, env), hasPrevious: !!prev.value });
+    }
+    const history = await optional(db().from("integration_audit_log").select("id,actor_email,action,target,detail,created_at")
+      .like("action", "connection.%").order("id", { ascending: false }).limit(60));
+    return {
+      schema, vaultConfigured: !!vaultKey(), items, history: history.rows,
+      urls: { lineCallback: defaultLineCallbackUrl(), lineWebhook: site ? `${site}/api/line/webhook` : null, site },
+      allowedHosts: allowedHosts(),
+    };
+  },
+
   async history() {
     const rows = await optional(db().from("integration_audit_log").select("id,actor_email,action,target,detail,created_at").order("id", { ascending: false }).limit(200));
     return { available: rows.available, items: rows.rows };
@@ -230,9 +252,124 @@ async function readCredential(id: string) {
   return data;
 }
 
+const present = (name: string) => !!process.env[name]?.trim();
+
 type Action = { fresh: boolean; run: (args: Args, actor: AdminActor) => Promise<unknown> };
 
+function allowedHosts(): string[] {
+  const hosts = new Set(["sit.rmutt.ac.th", "it.rmutt.ac.th", "203.158.101.98"]);
+  for (const v of [process.env.NEXT_PUBLIC_SITE_URL, process.env.SITE_URL]) {
+    try { if (v) hosts.add(new URL(v).hostname.toLowerCase()); } catch { /* ignore */ }
+  }
+  return [...hosts];
+}
+
+function connectionArg(args: Args): ConnectionId {
+  if (!isConnectionId(args.id)) throw new OpError("bad_args", "ไม่รู้จักการเชื่อมต่อนี้");
+  return args.id;
+}
+
+async function storedOrFail(id: ConnectionId, previous = false) {
+  const r = await loadStored(id, previous);
+  if (r.state === "not_installed") throw new OpError("not_installed", "ยังไม่ได้ติดตั้ง migration round55_integration_connections.sql", 409);
+  if (r.state === "error") throw new OpError("db_error", "อ่านการตั้งค่าไม่ได้", 502);
+  return r.value;
+}
+
+async function writeConnection(id: ConnectionId, value: StoredConnection | null, keepPrevious: StoredConnection | null) {
+  const rows: { key: string; value: StoredConnection | null }[] = [];
+  if (keepPrevious) rows.push({ key: settingKey(id, true), value: keepPrevious });
+  if (value) rows.push({ key: settingKey(id), value });
+  for (const r of rows) {
+    const { error } = await db().from("integration_settings").upsert({ key: r.key, value: r.value, updated_at: new Date().toISOString() });
+    if (error?.code === "23514") throw new OpError("not_installed", "ยังไม่ได้ติดตั้ง migration round55_integration_connections.sql", 409);
+    check(error);
+  }
+  if (!value) {
+    const { error } = await db().from("integration_settings").delete().eq("key", settingKey(id));
+    check(error);
+  }
+  forget(id);
+}
+
+const fieldNames = (o: Record<string, unknown>) => Object.keys(o).sort();
+
 const ACTIONS: Record<string, Action> = {
+  "connection.save": {
+    fresh: true,
+    async run(args, actor) {
+      const id = connectionArg(args);
+      if (!vaultKey()) throw new OpError("vault_not_configured", "ยังไม่ได้ตั้งค่า INTEGRATION_VAULT_KEY บนเซิร์ฟเวอร์", 409);
+      const cur = await storedOrFail(id);
+      const v = validateConnection(id, args.values, { plain: cur?.plain ?? {}, secretKeys: Object.keys(cur?.secrets ?? {}) }, allowedHosts());
+      if (!v.ok) throw new OpError("invalid", v.message);
+      const next: StoredConnection = {
+        enabled: typeof args.enabled === "boolean" ? args.enabled : cur?.enabled ?? false,
+        plain: v.plain, secrets: { ...(cur?.secrets ?? {}), ...sealSecrets(id, v.secrets) },
+        updated_at: new Date().toISOString(), last_test: null, applied: cur?.applied ?? null,
+      };
+      const missing = missingFields(id, next.plain, Object.keys(next.secrets));
+      if (next.enabled && missing.length) throw new OpError("incomplete", `เปิดใช้งานไม่ได้: ยังขาด ${missing.join(", ")}`);
+      await writeConnection(id, next, cur);
+      await audit(actor, "connection.save", id, { changed: [...fieldNames(v.secrets).map((k) => `${k} (secret)`), ...fieldNames(v.plain)], enabled: next.enabled });
+      return { saved: true, missing };
+    },
+  },
+  "connection.enable": {
+    fresh: true,
+    async run(args, actor) {
+      const id = connectionArg(args);
+      if (typeof args.enabled !== "boolean") throw new OpError("bad_args", "ต้องระบุเปิดหรือปิด");
+      const cur = await storedOrFail(id);
+      if (!cur) throw new OpError("not_configured", "ยังไม่ได้ตั้งค่า", 409);
+      const missing = missingFields(id, cur.plain, Object.keys(cur.secrets ?? {}));
+      if (args.enabled && missing.length) throw new OpError("incomplete", `เปิดใช้งานไม่ได้: ยังขาด ${missing.join(", ")}`);
+      await writeConnection(id, { ...cur, enabled: args.enabled, updated_at: new Date().toISOString() }, null);
+      await audit(actor, args.enabled ? "connection.enable" : "connection.disable", id);
+      return { enabled: args.enabled };
+    },
+  },
+  "connection.reset": {
+    fresh: true,
+    async run(args, actor) {
+      // Removes only this connection's saved settings. User accounts, LINE account links, history and the vault key stay.
+      // The removed configuration is kept sealed as "previous" so it can be restored; it is never shown again.
+      const id = connectionArg(args);
+      const cur = await storedOrFail(id);
+      if (!cur) return { reset: false, state: "not_configured" };
+      await writeConnection(id, null, cur);
+      await audit(actor, "connection.reset", id, { note: "ล้างค่าในระบบเท่านั้น ไม่ได้เพิกถอนที่ผู้ให้บริการ" });
+      return { reset: true };
+    },
+  },
+  "connection.restore": {
+    fresh: true,
+    async run(args, actor) {
+      const id = connectionArg(args);
+      const [cur, prev] = await Promise.all([storedOrFail(id), storedOrFail(id, true)]);
+      if (!prev) throw new OpError("no_previous", "ไม่มีค่าก่อนหน้าให้กู้คืน", 409);
+      await writeConnection(id, { ...prev, enabled: false, last_test: null, updated_at: new Date().toISOString() }, cur);
+      await audit(actor, "connection.restore", id, { note: "กู้คืนค่าก่อนหน้าแล้ว (ปิดใช้งานไว้จนกว่าจะทดสอบและเปิดเอง)" });
+      return { restored: true };
+    },
+  },
+  "connection.test": {
+    fresh: false,
+    async run(args, actor) {
+      const id = connectionArg(args);
+      const cur = await storedOrFail(id);
+      if (!cur) throw new OpError("not_configured", "ยังไม่ได้ตั้งค่า", 409);
+      const missing = missingFields(id, cur.plain, Object.keys(cur.secrets ?? {}));
+      if (missing.length) throw new OpError("incomplete", `ยังขาด ${missing.join(", ")}`);
+      const values = unseal(id, cur);
+      if (!values) throw new OpError("decrypt_failed", "ถอดรหัสไม่ได้ (กุญแจ vault อาจถูกเปลี่ยน)", 409);
+      const result = await testConnection(id, values, { callbackUrl: values.callback_url || defaultLineCallbackUrl() });
+      const last_test = { ok: result.ok, status: result.status, at: new Date().toISOString() };
+      await writeConnection(id, { ...cur, last_test }, null);
+      await audit(actor, "connection.test", id, { ok: result.ok, status: result.status });
+      return result;
+    },
+  },
   "settings.save": {
     fresh: true,
     async run(args, actor) {
@@ -330,11 +467,11 @@ const ACTIONS: Record<string, Action> = {
     async run() {
       const [info, endpoint] = await Promise.all([lineCheck("info"), lineCheck("channel/webhook/endpoint")]);
       return {
-        token: info.ok ? "ok" : info.status ? `http_${info.status}` : present("LINE_MESSAGING_CHANNEL_ACCESS_TOKEN") ? "network_error" : "not_configured",
+        token: info.ok ? "ok" : info.status ? `http_${info.status}` : (await resolveConnection("line_messaging")).values.channel_access_token ? "network_error" : "not_configured",
         botName: info.ok ? String(info.body?.displayName ?? "") : null,
         webhookEndpoint: endpoint.ok ? String(endpoint.body?.endpoint ?? "") : null,
         webhookActive: endpoint.ok ? endpoint.body?.active === true : null,
-        secretConfigured: present("LINE_MESSAGING_CHANNEL_SECRET"),
+        secretConfigured: !!(await resolveConnection("line_messaging")).values.channel_secret,
       };
     },
   },
@@ -375,7 +512,7 @@ const ACTIONS: Record<string, Action> = {
     fresh: false,
     async run() {
       // Calls our own handler in-process with an empty event list: nothing is stored, replied or sent.
-      const secret = process.env.LINE_MESSAGING_CHANNEL_SECRET;
+      const secret = (await resolveConnection("line_messaging")).values.channel_secret;
       if (!secret) throw new OpError("not_configured", "ยังไม่ได้ตั้งค่า channel secret", 409);
       const body = JSON.stringify({ events: [] });
       const call = async (signature: string) =>

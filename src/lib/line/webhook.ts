@@ -1,6 +1,7 @@
 import "server-only";
 
 import crypto from "node:crypto";
+import { connectionValue } from "@/lib/integrations/connections";
 
 export type LineWebhookEvent = {
   type?: string;
@@ -30,8 +31,8 @@ function safeBase64ToBuffer(value: string) {
   }
 }
 
-export function verifyLineSignature(rawBody: string, signature: string | null) {
-  const channelSecret = process.env.LINE_MESSAGING_CHANNEL_SECRET;
+export async function verifyLineSignature(rawBody: string, signature: string | null) {
+  const channelSecret = await connectionValue("line_messaging", "channel_secret");
 
   if (!channelSecret || !signature) return false;
 

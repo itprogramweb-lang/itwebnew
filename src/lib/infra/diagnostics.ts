@@ -32,7 +32,7 @@ const RULES: Rule[] = [
     causes: ["เครือข่ายหรือสิทธิ์ช่องทาง sync", "พื้นที่ปลายทางไม่พอ"], actions: ["ดูงาน sync ล่าสุดในหน้างานอัตโนมัติ"] },
   { id: "backup", title: "การสำรองข้อมูล", keys: ["backup", "offhost_backup"], section: "backup", safety: "อย่าลบ backup เดิมหรือเปลี่ยนกุญแจเข้ารหัส",
     causes: ["งานสำรองล้มเหลว (รวมถึงตัวช่วยเข้ารหัสเริ่มไม่ได้)", "สำเนานอกเครื่องยังไม่ถูก sync"], actions: ["ดู log งานสำรองล่าสุด แล้วสั่งตรวจ checksum"] },
-  { id: "deploy", title: "การเผยแพร่เว็บไซต์", keys: ["deployment"], section: "deploy", safety: "ห้ามข้ามขั้นตอนอนุมัติหรือคัดลอกไฟล์ขึ้น production เอง",
+  { id: "deploy", title: "Deploy", keys: ["deployment"], section: "deploy", safety: "ห้ามข้ามขั้นตอนอนุมัติหรือคัดลอกไฟล์ขึ้น production เอง",
     causes: ["CI หรือ attestation ไม่ผ่าน", "health check ไม่ผ่านจึงย้อนกลับ"], actions: ["ดูเหตุผลใน timeline การเผยแพร่"] },
 ];
 

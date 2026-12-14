@@ -1,4 +1,5 @@
 import "server-only";
+import { connectionValue } from "@/lib/integrations/connections";
 
 export type LineContentDownloadResult =
   | {
@@ -16,7 +17,7 @@ export type LineContentDownloadResult =
 export async function downloadLineMessageContent(
   messageId: string
 ): Promise<LineContentDownloadResult> {
-  const accessToken = process.env.LINE_MESSAGING_CHANNEL_ACCESS_TOKEN;
+  const accessToken = await connectionValue("line_messaging", "channel_access_token");
 
   if (!accessToken) {
     return { ok: false, reason: "missing_token" };

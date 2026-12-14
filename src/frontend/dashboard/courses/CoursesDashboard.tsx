@@ -305,7 +305,7 @@ export default function CoursesDashboard() {
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {loading ? (
+          {loading && courses.length === 0 ? (
             <EmptyRow colSpan={6} label="กำลังโหลด..." />
           ) : setupRequired ? (
             <EmptyRow colSpan={6} label="รอสร้างตารางรายวิชาใน Supabase" />

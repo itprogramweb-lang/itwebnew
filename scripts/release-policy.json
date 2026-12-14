@@ -1,0 +1,50 @@
+{
+ "schema": 1,
+ "version": "hybrid-2026-12-14.1",
+ "description": "IT RMUTT hybrid deploy policy. Anything not matched by an auto rule is manual. Trusted copy: /etc/itweb-deploy/release-policy.json (root).",
+ "approvers": ["itprogramweb-lang"],
+ "manual_rules": [
+  {"id": "release_policy", "reason": "ตัวจำแนกความเสี่ยงหรือนโยบาย deploy", "paths": ["scripts/release_risk.py", "scripts/release-policy.json", "scripts/test_release_risk.py"]},
+  {"id": "ci_cd", "reason": "CI/CD หรือ GitHub workflow", "paths": [".github/*", "scripts/create_release_artifact.py", "scripts/check_repo_safety.py", "scripts/*release*", "scripts/*"]},
+  {"id": "database", "reason": "ฐานข้อมูล/SQL/RLS/migration", "paths": ["supabase/*", "database/*", "*.sql", "src/backend/*", "src/lib/supabase/*"]},
+  {"id": "dependencies", "reason": "dependency หรือ lockfile", "paths": ["package.json", "package-lock.json", "npm-shrinkwrap.json", "yarn.lock", "pnpm-lock.yaml", ".npmrc", ".nvmrc", ".node-version"]},
+  {"id": "build_config", "reason": "การตั้งค่า build/runtime", "paths": ["next.config.*", "tsconfig.json", "tailwind.config.*", "postcss.config.*", "eslint.config.*", "next-env.d.ts", "src/instrumentation*", ".env*", "vercel.json"]},
+  {"id": "auth_security", "reason": "authentication/authorization/MFA/session", "paths": ["src/middleware.*", "middleware.*", "src/proxy.*", "src/app/login/*", "src/app/forgot-password/*", "src/app/reset-password/*", "src/app/auth/*", "*auth*", "*Auth*", "*mfa*", "*Mfa*", "*session*", "*permission*", "*rbac*", "*role*"]},
+  {"id": "api_server", "reason": "API/server action ที่มีผลต่อข้อมูลหรือสิทธิ์", "paths": ["src/app/api/*", "*/actions.ts", "*/actions.tsx", "*route.ts", "*route.tsx", "src/lib/*", "src/frontend/api/*"]},
+  {"id": "infrastructure", "reason": "ศูนย์ควบคุมเซิร์ฟเวอร์/Integration/Credential", "paths": ["src/frontend/infrastructure/*", "src/frontend/integrations/*", "src/app/dashboard/infrastructure/*", "src/app/dashboard/integrations/*", "tools/*"]},
+  {"id": "tests", "reason": "ชุดทดสอบที่เป็นด่านของ CI", "paths": ["tests/*"]},
+  {"id": "public_svg_or_script", "reason": "ไฟล์ที่ฝังสคริปต์ได้ (SVG/HTML/JS) ใน public", "paths": ["public/*.svg", "public/*.html", "public/*.htm", "public/*.js", "public/*.mjs", "public/*.xml", "public/*.json", "public/*.txt", "public/.well-known/*"]}
+ ],
+ "auto_rules": [
+  {"id": "public_image", "kind": "asset", "paths": ["public/*.png", "public/*.jpg", "public/*.jpeg", "public/*.webp", "public/*.gif", "public/*.avif", "public/*.ico"], "max_bytes": 5242880},
+  {"id": "stylesheet", "kind": "text", "paths": ["src/*.css"], "deny_tokens": "css", "imports": false, "max_bytes": 300000},
+  {"id": "public_presentation", "kind": "text", "paths": ["src/frontend/public/*.tsx", "src/frontend/public/*.ts", "src/frontend/public/*.md", "src/components/ui/*.tsx", "src/components/Footer.tsx"], "deny_tokens": "tsx", "imports": true, "max_bytes": 200000},
+  {"id": "public_route_page", "kind": "text", "paths": ["src/app/page.tsx", "src/app/about/*page.tsx", "src/app/apply/*.tsx", "src/app/news/*page.tsx", "src/app/programs/*page.tsx", "src/app/students/*page.tsx", "src/app/works/*page.tsx"], "deny_tokens": "tsx", "imports": true, "max_bytes": 60000}
+ ],
+ "token_sets": {
+  "css": ["@import", "url(", "expression(", "behavior:", "-moz-binding", "javascript:", "</style"],
+  "tsx": ["use server", "use client", "server-only", "process.env", "fetch(", "xmlhttprequest", "websocket", "eventsource", "sendbeacon",
+          "dangerouslysetinnerhtml", "innerhtml", "outerhtml", "insertadjacenthtml", "document.write", "eval(", "function(", "new function",
+          "import(", "require(", "supabase", "createclient", ".rpc(", ".from(", "service_role", "cookies(", "headers(", "document.cookie",
+          "localstorage", "sessionstorage", "window.location", "location.href", "location.assign", "location.replace", "router.push", "redirect(",
+          "postmessage", "<script", "<iframe", "<object", "<embed", "<form", "formaction", "action=", "srcdoc", "javascript:", "data:text/html",
+          "export async function get", "export async function post", "export async function put", "export async function patch",
+          "export async function delete", "export const runtime", "export const revalidate", "export const dynamic", "generatemetadata",
+          "@/lib/", "@/backend", "@/app/api", "next/headers", "next/server", "node:", "child_process", "atob(", "fromcharcode", "\\u00",
+          "setinterval(", "settimeout(", "useeffect(", "target=\"_top\"", "window.open", "globalthis", "__proto__", "prototype"]
+ },
+ "safe_imports": ["react", "next/link", "next/image", "lucide-react", "clsx", "@/lib/utils"],
+ "safe_import_globs": ["./*", "../*", "@/components/ui/*", "@/frontend/public/*"],
+ "secret_patterns": {
+  "private_key": "-----BEGIN [A-Z ]*PRIVATE KEY-----",
+  "github_token": "(gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,})",
+  "google_api_key": "AIza[0-9A-Za-z_\\-]{35}",
+  "brevo_key": "xkeysib-[0-9a-f]{40,}",
+  "slack_or_line_token": "(xox[baprs]-[A-Za-z0-9-]{10,})",
+  "aws_key": "AKIA[0-9A-Z]{16}",
+  "supabase_secret": "sb_secret_[A-Za-z0-9_\\-]{20,}",
+  "jwt_service_role": "eyJ[A-Za-z0-9_\\-]{10,}\\.eyJ[A-Za-z0-9_\\-]*c2VydmljZV9yb2xl",
+  "openai_or_anthropic": "(sk-ant-[A-Za-z0-9_\\-]{20,}|sk-[A-Za-z0-9]{40,})",
+  "password_assignment": "(?i)(password|passwd|secret|api[_-]?key)\\s*[:=]\\s*['\"][^'\"\\s]{12,}['\"]"
+ }
+}

@@ -8,7 +8,7 @@ export const SECTIONS: { id: SectionId; label: string; slug: string; icon: typeo
   { id: "overview", label: "ภาพรวมระบบ", slug: "", icon: LayoutDashboard, desc: "สุขภาพรวม แผนผัง และทรัพยากร", keywords: "overview dashboard health topology" },
   { id: "servers", label: "เซิร์ฟเวอร์และบริการ", slug: "servers", icon: Server, desc: "PRIMARY / SECONDARY, Docker, systemd, log", keywords: "server cpu ram docker service log" },
   { id: "domains", label: "โดเมนและ HTTPS", slug: "domains", icon: Globe, desc: "โดเมน DNS และใบรับรอง", keywords: "domain dns https ssl tls certificate" },
-  { id: "deploy", label: "การเผยแพร่เว็บไซต์", slug: "deploy", icon: GitBranch, desc: "GitHub, CI/CD, release และ rollback", keywords: "deploy github release rollback ci cd commit" },
+  { id: "deploy", label: "Deploy", slug: "deploy", icon: GitBranch, desc: "GitHub, CI/CD, release และ rollback", keywords: "deploy github release rollback ci cd commit" },
   { id: "database", label: "ฐานข้อมูลและพื้นที่จัดเก็บ", slug: "database", icon: Database, desc: "PostgreSQL, replication, storage", keywords: "database postgres supabase storage bucket wal" },
   { id: "backup", label: "สำรองและกู้คืนข้อมูล", slug: "backup", icon: HardDriveDownload, desc: "backup เข้ารหัส สำเนานอกเครื่อง การกู้คืน", keywords: "backup restore gpg recovery key" },
   { id: "ha", label: "ระบบ HA และเครื่องสำรอง", slug: "ha", icon: Network, desc: "standby, VIP, keepalived, ความพร้อม failover", keywords: "ha failover vip keepalived standby secondary" },

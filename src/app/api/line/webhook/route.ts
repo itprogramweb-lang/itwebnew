@@ -665,7 +665,7 @@ export async function POST(request: NextRequest) {
   const rawBody = await request.text();
   const signature = request.headers.get("x-line-signature");
 
-  if (!verifyLineSignature(rawBody, signature)) {
+  if (!(await verifyLineSignature(rawBody, signature))) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 401 });
   }
 

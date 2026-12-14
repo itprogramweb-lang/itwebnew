@@ -645,7 +645,7 @@ export default function StudentWorksDashboard() {
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {loading ? (
+          {loading && items.length === 0 ? (
             <EmptyRow colSpan={tableColSpan} label="กำลังโหลด..." />
           ) : filtered.length === 0 ? (
             <EmptyRow colSpan={tableColSpan} />

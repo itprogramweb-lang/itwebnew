@@ -2,6 +2,7 @@ import "server-only";
 
 import crypto from "node:crypto";
 import { createSupabaseAdminClient } from "@/lib/supabaseAdmin";
+import { resolveConnection } from "@/lib/integrations/connections";
 
 const LINE_AUTHORIZE_URL = "https://access.line.me/oauth2/v2.1/authorize";
 const LINE_TOKEN_URL = "https://api.line.me/oauth2/v2.1/token";
@@ -41,10 +42,19 @@ export type LineOAuthStateRow = {
   created_at: string;
 };
 
-export function getLineLoginEnv(): LineLoginEnv | null {
-  const channelId = process.env.LINE_LOGIN_CHANNEL_ID;
-  const channelSecret = process.env.LINE_LOGIN_CHANNEL_SECRET;
-  const callbackUrl = process.env.LINE_LOGIN_CALLBACK_URL;
+/** Default callback on the site the server is configured for (works for the IP today and a domain later). */
+export function defaultLineCallbackUrl(): string | null {
+  const site = (process.env.NEXT_PUBLIC_SITE_URL || process.env.SITE_URL || "").trim().replace(/\/+$/, "");
+  return /^https:\/\//.test(site) ? `${site}/api/account/line/callback` : null;
+}
+
+/** Web-managed settings (Integration Studio) first; the server environment only when none were ever saved. */
+export async function getLineLoginEnv(): Promise<LineLoginEnv | null> {
+  const c = await resolveConnection("line_login");
+  if (!c.enabled) return null;
+  const channelId = c.values.channel_id;
+  const channelSecret = c.values.channel_secret;
+  const callbackUrl = c.values.callback_url || defaultLineCallbackUrl();
 
   if (!channelId || !channelSecret || !callbackUrl) return null;
   return { channelId, channelSecret, callbackUrl };
@@ -93,8 +103,8 @@ export async function createLineOAuthState(
   };
 }
 
-export function buildLineLoginUrl(rawState: string) {
-  const env = getLineLoginEnv();
+export async function buildLineLoginUrl(rawState: string) {
+  const env = await getLineLoginEnv();
   if (!env) throw new Error("line_env_missing");
 
   const url = new URL(LINE_AUTHORIZE_URL);
@@ -128,7 +138,7 @@ export async function consumeLineOAuthState(
 }
 
 export async function exchangeLineCodeForToken(code: string) {
-  const env = getLineLoginEnv();
+  const env = await getLineLoginEnv();
   if (!env) throw new Error("line_env_missing");
 
   const body = new URLSearchParams({

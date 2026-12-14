@@ -1,7 +1,7 @@
 # พัฒนาเว็บจากเครื่องของคุณ
 
 ## เริ่มครั้งแรก (Windows / macOS / Linux)
-ต้องมี Git และ Node.js 22
+ต้องมี Git และ Node.js 22.18 ขึ้นไป (ต่ำกว่า 23)
 ```
 git clone https://github.com/itprogramweb-lang/itwebnew.git
 cd itwebnew
@@ -17,12 +17,31 @@ npm run dev:synthetic
 ข้อจำกัดของตัวจำลอง: ไม่มี embedded relation ใน `select()`, ไม่มี realtime, ล็อกอินถือว่าผ่าน MFA แล้ว,
 ไม่มีบริการ LINE/Gemini/Telegram จริง และไม่มี broker ของเซิร์ฟเวอร์ ผ่านที่นี่จึงยังต้องรอ CI
 
-## ลำดับงานประจำ
-1. `git switch -c feat/ชื่องาน` จาก `candidate` ล่าสุด
+## ลำดับงานประจำ (ทุกเครื่องใช้กฎเดียวกัน: HP, Acer หรือเครื่องอื่น)
+1. `git switch candidate && git pull` แล้ว `git switch -c feat/ชื่องาน`
 2. แก้โค้ด แล้ว `npm test` และ `npm run lint`
-3. push และเปิด Pull Request เข้า `candidate`
-4. รอ CI (`verify`) ผ่าน → ตรวจ → merge → อนุมัติ `candidate-release`
-5. ระบบ deploy, ตรวจสุขภาพ, ย้อนกลับเมื่อไม่ผ่าน และ sync ไปเครื่องสำรองเอง
+3. push และเปิด Pull Request เข้า `candidate` → รอ CI (`verify`) ผ่าน → เจ้าของ merge
+4. หลัง merge ระบบจำแนกความเสี่ยงเอง (ดูผลและเหตุผลที่หน้า Dashboard → ศูนย์ควบคุมเซิร์ฟเวอร์ → **Deploy**)
+   - **Auto Deploy**: ทุกไฟล์ที่เปลี่ยนอยู่ในกลุ่มความเสี่ยงต่ำ — รูปใน `public/` (png/jpg/webp/gif/avif/ico),
+     CSS ใต้ `src/` ที่ไม่มี `url()`/`@import`, และข้อความ/หน้าตาใน `src/frontend/public/`, `src/components/ui/`,
+     `src/components/Footer.tsx` และหน้า public ใต้ `src/app/` ที่ไม่เพิ่ม import ใหม่ และไม่เพิ่มโค้ดที่เรียกข้อมูล
+     (`fetch`, `supabase`, `process.env`, `useEffect`, `dangerouslySetInnerHTML`, form action ฯลฯ)
+   - **ต้องอนุมัติ**: อย่างอื่นทั้งหมด เช่น SQL/RLS/migration, auth/MFA/สิทธิ์, API/server action, `src/lib`,
+     dependency/lockfile, build config, workflow/CI, ตัวจำแนกความเสี่ยงเอง, ศูนย์ควบคุมเซิร์ฟเวอร์/Integration,
+     ไฟล์ที่ลบหรือเปลี่ยนชื่อ, SVG และไฟล์ที่ไม่รู้จัก — มีไฟล์เสี่ยงไฟล์เดียวทั้ง release ต้องอนุมัติ
+   - **Blocked**: CI ไม่ผ่าน, พบค่าที่หน้าตาเหมือน secret, artifact ไม่ตรงกับ commit
+5. ถ้าต้องอนุมัติ: หน้า Deploy มีปุ่ม **ไปยังหน้าอนุมัติบน GitHub** ที่เปิด run ของรายการนั้นโดยตรง
+   ต้องเข้าสู่ระบบด้วยบัญชี GitHub เจ้าของของสาขา (อีเมล IT) → Review deployments → `candidate-release` → Approve and deploy
+6. ระบบ build, ทดสอบใน staging, สลับ release, ตรวจสุขภาพ, ย้อนกลับเองเมื่อไม่ผ่าน และ sync ไปเครื่องสำรอง (~10 นาที)
+7. ถ้า deploy ล้ม: production ยังเป็นเวอร์ชันเดิม ดูสาเหตุที่หน้า Deploy (บันทึกการ Deploy ถาวร) แก้ใน branch ใหม่แล้วเปิด PR
+   ต้องการย้อนเวอร์ชัน: เปิด PR ที่ revert แล้วทำตามขั้นปกติ หรือใช้ปุ่ม Rollback ในหน้า Deploy (ไม่ย้อนฐานข้อมูล)
+
+ตัวจำแนกที่ตัดสินจริงอยู่บนเซิร์ฟเวอร์ (root) ไม่ใช่ไฟล์ใน repo: `scripts/release_risk.py` เป็นสำเนาที่ CI ใช้เลือกเส้นทางเท่านั้น
+PR ที่แก้ตัวจำแนกหรือ workflow จึงต้องอนุมัติเสมอ
+
+## ตั้งค่า LINE / Brevo / SMTP
+Dashboard → Integration Studio → **ตั้งค่าการเชื่อมต่อ** (ต้องเป็น Super Admin และยืนยันตัวตนซ้ำ) กรอกค่าในหน้าเว็บ ไม่ต้อง SSH
+ค่าลับถูกเข้ารหัสและไม่แสดงกลับ ปุ่มทดสอบไม่ส่งข้อความหรืออีเมลถึงใคร Gemini ตั้งที่ “API Keys และ Vault”
 
 ## เปลี่ยนฐานข้อมูล
 1. เพิ่มไฟล์ `supabase/roundNN_ชื่อ.sql` แบบเพิ่มอย่างเดียว ให้โค้ดเวอร์ชันก่อนยังทำงานได้ และรันซ้ำได้

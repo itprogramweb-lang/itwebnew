@@ -14,7 +14,7 @@ function getSafeRedirectPath(value: string | null) {
 }
 
 async function handleConnect(request: NextRequest) {
-  if (!getLineLoginEnv()) {
+  if (!(await getLineLoginEnv())) {
     return NextResponse.json(
       { error: "LINE account linking is not configured." },
       { status: 503 }
@@ -42,7 +42,7 @@ async function handleConnect(request: NextRequest) {
       profile.id,
       getSafeRedirectPath(redirectPath)
     );
-    const authorizationUrl = buildLineLoginUrl(oauthState.rawState);
+    const authorizationUrl = await buildLineLoginUrl(oauthState.rawState);
 
     return NextResponse.json({
       authorizationUrl,
