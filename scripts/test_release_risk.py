@@ -140,6 +140,19 @@ class T(unittest.TestCase):
         self.r.commit("secret")
         self.assertEqual(self.r.classify()["decision"], "blocked")
 
+    def test_env_var_names_are_not_secrets_and_generic_assignments_need_review(self):
+        self.r.write("src/lib/names.ts", 'export const env = { api_key: "BREVO_API_KEY", channel_secret: "LINE_LOGIN_CHANNEL_SECRET" };\n')
+        self.r.commit("env names")
+        res = self.r.classify()
+        self.assertEqual(res["decision"], "manual")
+        self.assertNotIn("blocked", {f["decision"] for f in res["files"]})
+        self.r.git("reset", "-q", "--hard", self.r.base)
+        self.edit_page("ข้อความเดิม", 'ข้อความเดิม{/* password = "hunter2hunter2xx" */}')
+        self.r.commit("assignment")
+        res = self.r.classify()
+        self.assertEqual(res["decision"], "manual")
+        self.assertTrue(any(str(x["reason"]).startswith("possible_secret_review") for x in res["reasons"]))
+
     def test_multiple_commits_and_merge_use_net_diff(self):
         self.edit_page("ข้อความเดิม", "ข้อความ A"); self.r.commit("c1")
         self.r.git("switch", "-q", "-c", "feat", self.r.base)

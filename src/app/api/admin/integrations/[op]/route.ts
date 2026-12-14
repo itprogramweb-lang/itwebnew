@@ -21,7 +21,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const args = parseArgs(request.nextUrl.searchParams.get("args"));
   if (!args) return adminJson({ error: "bad_args", message: "พารามิเตอร์ไม่ถูกต้อง" }, 400);
   try {
-    return adminJson({ data: await runRead(op, args), at: new Date().toISOString() });
+    return adminJson({ data: await runRead(op, args, gate.actor), at: new Date().toISOString() });
   } catch (error) {
     return failure(error);
   }

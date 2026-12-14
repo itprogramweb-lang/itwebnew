@@ -129,7 +129,7 @@ try {
   checks.sidebar_original_order_plus_two = JSON.stringify(labels) === JSON.stringify(["ภาพรวม", "สไลด์หน้าแรก", "ข่าว/ประกาศ", "บุคลากร", "หลักสูตร", "รายวิชา", "อุปกรณ์และห้องปฏิบัติการ", "ผลงานนักศึกษา", "ผลงานอาจารย์", "ข้อร้องเรียน", "ผู้ใช้งาน", "จัดการหน้าเว็บ", "ปรับธีมเว็บไซต์", "ตั้งค่าเว็บไซต์", "ศูนย์ควบคุมเซิร์ฟเวอร์", "ศูนย์จัดการ AI และระบบเชื่อมต่อ"]);
   await shot("legacy-dashboard-sidebar");
 
-  const pages = [["infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["providers", "/dashboard/integrations/providers", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["credentials", "/dashboard/integrations/credentials", "API key ใน Vault"], ["usage", "/dashboard/integrations/usage", "แยกตามโมเดล"]];
+  const pages = [["infrastructure", "/dashboard/infrastructure", "ภาพรวมระบบ"], ["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["providers", "/dashboard/integrations/providers", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["credentials", "/dashboard/integrations/credentials", "API key ใน Vault"], ["usage", "/dashboard/integrations/usage", "แยกตามโมเดล"], ["connections", "/dashboard/integrations/connections", "SMTP (อีเมลรีเซ็ตรหัสผ่านของ Supabase Auth)"]];
   for (const [name, path, marker] of pages) {
     await go(path);
     checks[`${name}_loads`] = await waitText(marker);
