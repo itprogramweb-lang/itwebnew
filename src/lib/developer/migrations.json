@@ -35,7 +35,8 @@
     "round_student_works_structure.sql",
     "round_teacher_works_pdf_fields.sql",
     "round52_providers_jobs.sql",
-    "round53_profiles_private.sql"
+    "round53_profiles_private.sql",
+    "round54_complaints_private.sql"
   ],
   "seedOnly": [
     "seed.sql",

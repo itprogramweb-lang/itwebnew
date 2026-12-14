@@ -21,6 +21,13 @@ begin
      and coalesce(qual, '') !~ '(auth\.uid|auth\.jwt|current_profile_role)';
   if bad is not null then raise exception 'profiles is readable without identity through: %', bad; end if;
 
+  -- Complaints are personal reports: no policy may open them without asking who the caller is.
+  select string_agg(policyname, ', ') into bad
+    from pg_policies
+   where schemaname = 'public' and tablename = 'complaints'
+     and coalesce(qual, '') || coalesce(with_check, '') !~ '(auth\.uid|auth\.jwt|current_profile_role)';
+  if bad is not null then raise exception 'complaints is open without identity through: %', bad; end if;
+
   if has_function_privilege('anon', 'public.activate_ai_prompt_version(uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.activate_ai_prompt_version(uuid)', 'execute') then
     raise exception 'activate_ai_prompt_version is callable from the browser';
