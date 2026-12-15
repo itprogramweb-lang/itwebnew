@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { upsertLineConnection } from "@/lib/line/connection";
-import { getCanonicalSiteUrl } from "@/lib/siteUrl";
+import { lineReturnUrl, safeDashboardPath } from "@/lib/line/returnUrl";
 import {
   consumeLineOAuthState,
   exchangeLineCodeForToken,
@@ -8,23 +8,10 @@ import {
   getLineLoginEnv,
 } from "@/lib/line/oauth";
 
-function getSafeRedirectPath(value: string | null) {
-  if (!value) return "/dashboard";
-  if (!value.startsWith("/dashboard")) return "/dashboard";
-  if (value.startsWith("//")) return "/dashboard";
-  return value;
-}
-
-function buildRedirect(
-  path: string,
-  status: "connected" | "error"
-) {
-  const url = new URL(getSafeRedirectPath(path), getCanonicalSiteUrl());
-  url.searchParams.set("line", status);
-  return url;
-}
-
 export async function GET(request: NextRequest) {
+  // Return to the configured origin the visitor used (IP or a domain through the WAF), not always the canonical one.
+  const host = request.headers.get("host");
+  const buildRedirect = (path: string, status: "connected" | "error") => lineReturnUrl(path, status, host);
   const code = request.nextUrl.searchParams.get("code");
   const state = request.nextUrl.searchParams.get("state");
 
@@ -37,7 +24,7 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(buildRedirect("/dashboard", "error"));
   }
 
-  const redirectPath = getSafeRedirectPath(stateRow.redirect_path);
+  const redirectPath = safeDashboardPath(stateRow.redirect_path);
 
   try {
     const token = await exchangeLineCodeForToken(code);
