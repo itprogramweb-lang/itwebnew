@@ -72,6 +72,20 @@ export function ErrorBox({ message, onRetry }: { message: string; onRetry?: () =
   );
 }
 
+/** Ring gauge for a percentage (real values only; null shows an empty ring and a dash). */
+export function Gauge({ value, label, warn = 75, bad = 90, sub }: { value?: number | null; label: string; warn?: number; bad?: number; sub?: ReactNode }) {
+  const v = value === null || value === undefined || !Number.isFinite(value) ? null : Math.max(0, Math.min(100, value));
+  const color = v === null ? "var(--ic-stale)" : v >= bad ? "var(--ic-bad)" : v >= warn ? "var(--ic-warn)" : "var(--ic-ok)";
+  return (
+    <div className="flex flex-col items-center text-center gap-2 min-w-0">
+      <div className={s.gauge} style={{ ["--v" as string]: v ?? 0, ["--c" as string]: color }} role="meter" aria-label={label} aria-valuenow={v === null ? undefined : Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
+        <span>{v === null ? "—" : `${Math.round(v)}%`}</span>
+      </div>
+      <div className="min-w-0"><div className="text-sm font-semibold">{label}</div>{sub && <div className={cn("text-[11px] mt-0.5 leading-snug", s.muted)}>{sub}</div>}</div>
+    </div>
+  );
+}
+
 export function Updated({ at, label = "อัปเดต" }: { at?: string | number | null; label?: string }) {
   const { now } = useInfraCtx();
   if (!at) return <span className={cn("text-xs", s.muted)}>—</span>;
@@ -122,12 +136,34 @@ export function KV({ rows }: { rows: [ReactNode, ReactNode][] }) {
   );
 }
 
+/** Segmented control / view tabs. The selected background slides between options (transform only, no reflow). */
 export function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: { value: T; label: string }[]; onChange: (v: T) => void; label: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [ind, setInd] = useState<{ x: number; w: number } | null>(null);
+  useEffect(() => {
+    const el = box.current?.querySelector<HTMLElement>("[aria-checked=true]");
+    if (!el) return;
+    const place = () => setInd({ x: el.offsetLeft, w: el.offsetWidth });
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value, options.length]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const i = options.findIndex((o) => o.value === value);
+    const n = e.key === "ArrowRight" || e.key === "ArrowDown" ? i + 1 : e.key === "ArrowLeft" || e.key === "ArrowUp" ? i - 1 : null;
+    if (n === null) return;
+    e.preventDefault();
+    const next = options[(n + options.length) % options.length];
+    onChange(next.value);
+    window.requestAnimationFrame(() => box.current?.querySelector<HTMLElement>("[aria-checked=true]")?.focus());
+  };
   return (
-    <div className={s.seg} role="radiogroup" aria-label={label}>
+    <div ref={box} className={cn(s.seg, s.segSlide)} role="radiogroup" aria-label={label} onKeyDown={onKey}>
+      {ind && <span className={s.segInd} style={{ transform: `translateX(${ind.x}px)`, width: ind.w }} aria-hidden />}
       {options.map((o) => (
-        <button key={o.value} type="button" role="radio" aria-checked={o.value === value}
-          className={cn(s.segItem, o.value === value && s.segItemActive)} onClick={() => onChange(o.value)}>
+        <button key={o.value} type="button" role="radio" aria-checked={o.value === value} tabIndex={o.value === value ? 0 : -1}
+          className={cn(s.segItem, o.value === value && s.segItemActive, ind && s.segItemOnInd)} onClick={() => onChange(o.value)}>
           {o.label}
         </button>
       ))}
@@ -162,7 +198,7 @@ export function Meter({ value, warn = 75, bad = 90 }: { value?: number | null; w
   const color = value === null || value === undefined ? "var(--ic-stale)" : v >= bad ? "var(--ic-bad)" : v >= warn ? "var(--ic-warn)" : "var(--ic-ok)";
   return (
     <div className={cn("h-1.5 w-full rounded-full overflow-hidden", s.surface3)} role="meter" aria-label="เปอร์เซ็นต์การใช้งาน" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
-      <div className="h-full rounded-full transition-all duration-700" style={{ width: `${v}%`, background: color }} />
+      <div className={cn("h-full rounded-full", s.meterFill)} style={{ width: `${v}%`, background: color }} />
     </div>
   );
 }
@@ -358,6 +394,51 @@ export function Notice({ tone = "info", children, title }: { tone?: "info" | "wa
     <div className="rounded-xl px-4 py-3 text-sm leading-relaxed" style={{ background: c[1], borderLeft: `3px solid ${c[0]}` }}>
       {title && <div className="font-semibold mb-0.5" style={{ color: c[0] }}>{title}</div>}
       <div className={s.text2}>{children}</div>
+    </div>
+  );
+}
+
+/** A technical term with a plain-language explanation on hover or keyboard focus. */
+export function Term({ tip, children }: { tip: string; children: ReactNode }) {
+  return (
+    <span className={s.term} tabIndex={0} aria-label={typeof children === "string" ? `${children}: ${tip}` : tip}>
+      {children}
+      <span className={s.termTip} role="tooltip">{tip}</span>
+    </span>
+  );
+}
+
+/** Tabs with an indicator that slides to the selected tab (transform only, so nothing reflows). */
+export function Tabs<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { id: T; label: ReactNode; badge?: ReactNode }[]; label: string }) {
+  const bar = useRef<HTMLDivElement>(null);
+  const [ind, setInd] = useState<{ x: number; w: number } | null>(null);
+  useEffect(() => {
+    const el = bar.current?.querySelector<HTMLElement>(`[data-tab="${value}"]`);
+    if (!el) return;
+    const place = () => setInd({ x: el.offsetLeft, w: el.offsetWidth });
+    place();
+    const ro = new ResizeObserver(place);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [value, items.length]);
+  const onKey = (e: React.KeyboardEvent) => {
+    const i = items.findIndex((x) => x.id === value);
+    const n = e.key === "ArrowRight" ? i + 1 : e.key === "ArrowLeft" ? i - 1 : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : null;
+    if (n === null) return;
+    e.preventDefault();
+    const next = items[(n + items.length) % items.length];
+    onChange(next.id);
+    bar.current?.querySelector<HTMLElement>(`[data-tab="${next.id}"]`)?.focus();
+  };
+  return (
+    <div ref={bar} className={s.tabs} role="tablist" aria-label={label} onKeyDown={onKey}>
+      {ind && <span className={s.tabInd} style={{ transform: `translateX(${ind.x}px)`, width: ind.w }} aria-hidden />}
+      {items.map((t) => (
+        <button key={t.id} type="button" role="tab" data-tab={t.id} aria-selected={t.id === value} tabIndex={t.id === value ? 0 : -1}
+          className={cn(s.tabBtn, t.id === value && s.tabBtnActive)} onClick={() => onChange(t.id)}>
+          {t.label}{t.badge}
+        </button>
+      ))}
     </div>
   );
 }

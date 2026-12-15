@@ -1,37 +1,90 @@
 /* Shared shell for the two full-area administration workspaces. Colour tokens come from infra.module.css .root. */
 .frame { height: 100%; display: flex; overflow: hidden; }
 .side {
-  width: 15.5rem; flex: none; display: flex; flex-direction: column; background: var(--ic-surface);
-  border-right: 1px solid var(--ic-border); transition: width 160ms ease, transform 200ms ease;
+  width: 16rem; flex: none; display: flex; flex-direction: column; position: relative; z-index: 2;
+  background: linear-gradient(180deg, var(--ic-surface) 0%, var(--ic-surface) 70%, var(--ic-surface-2) 100%);
+  border-right: 1px solid var(--ic-border); transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1), transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-.sideCollapsed { width: 4rem; }
-.sideCollapsed .label, .sideCollapsed .groupTitle, .sideCollapsed .star { display: none; }
+.sideCollapsed { width: 4.25rem; }
+.label { transition: opacity 160ms ease; }
+.sideCollapsed .label, .sideCollapsed .star, .sideCollapsed .hint, .sideCollapsed .chev { display: none; }
 .sideCollapsed .item { justify-content: center; padding: 0; }
-.brand { height: 3.5rem; display: flex; align-items: center; gap: 0.6rem; padding: 0 0.85rem; border-bottom: 1px solid var(--ic-border); }
-.logo { width: 2.1rem; height: 2.1rem; flex: none; border-radius: 0.7rem; display: grid; place-items: center; color: #fff; background: linear-gradient(135deg, #fb923c, #ea580c); }
-.scroll { flex: 1; overflow-y: auto; padding: 0.6rem; }
-.groupTitle { font-size: 0.68rem; font-weight: 700; color: var(--ic-muted); padding: 0.75rem 0.6rem 0.25rem; }
-.row { position: relative; display: flex; align-items: center; }
-.item { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; height: 2.15rem; padding: 0 0.6rem; border-radius: 0.65rem; font-size: 0.8rem; color: var(--ic-text-2); }
+.sideCollapsed .groupTitle { justify-content: center; padding: 0; height: 0.9rem; margin: 0.35rem 0.6rem; pointer-events: none; border-top: 1px solid var(--ic-border); border-radius: 0; }
+.sideCollapsed .groupTitle .groupIcon { display: none; }
+.sideCollapsed .brand { justify-content: center; padding: 0; }
+.brand { height: 3.75rem; display: flex; align-items: center; gap: 0.65rem; padding: 0 0.85rem; border-bottom: 1px solid var(--ic-border); }
+.logo {
+  width: 2.2rem; height: 2.2rem; flex: none; border-radius: 0.75rem; display: grid; place-items: center; color: #fff;
+  background: linear-gradient(135deg, #fb923c, #ea580c); box-shadow: 0 8px 18px -10px rgba(234, 88, 12, 0.9), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+}
+.drawerClose { display: none; margin-left: auto; }
+.scroll { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 0.5rem 0.6rem 0.75rem; scrollbar-width: thin; }
+.group { margin-top: 0.15rem; }
+.groupTitle {
+  width: 100%; display: flex; align-items: center; gap: 0.45rem; height: 1.9rem; padding: 0 0.55rem; margin-top: 0.35rem;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.01em; color: var(--ic-muted); border-radius: 0.55rem;
+  transition: color 140ms ease, background 140ms ease;
+}
+button.groupTitle:hover { color: var(--ic-text); background: var(--ic-surface-3); }
+.groupStatic { cursor: default; }
+.groupHasActive { color: var(--ic-accent-2); }
+:global([data-theme="dark"]) .groupHasActive { color: var(--ic-accent); }
+.groupIcon { opacity: 0.85; }
+.chev { transition: transform 200ms ease; }
+.chevClosed { transform: rotate(-90deg); }
+/* Height animation without measuring: a one-row grid that goes from 0fr to 1fr. */
+.collapse { display: grid; grid-template-rows: 0fr; transition: grid-template-rows 220ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 200ms ease; opacity: 0; }
+.collapseOpen { grid-template-rows: 1fr; opacity: 1; }
+.collapseInner { overflow: hidden; min-height: 0; }
+.row { position: relative; display: flex; align-items: center; margin-top: 1px; }
+.item {
+  position: relative; flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.6rem; height: 2.2rem; padding: 0 0.6rem;
+  border-radius: 0.65rem; font-size: 0.8rem; color: var(--ic-text-2); transition: background 140ms ease, color 140ms ease;
+}
 .item:hover { background: var(--ic-surface-3); color: var(--ic-text); }
+.item:hover .icon { transform: translateX(1px); }
+.icon { transition: transform 160ms ease, color 140ms ease; }
 .itemActive, .itemActive:hover { background: var(--ic-accent-soft); color: var(--ic-accent-2); font-weight: 700; }
-.star { position: absolute; right: 0.25rem; padding: 0.25rem; border-radius: 0.4rem; color: var(--ic-muted); opacity: 0; }
+.itemActive::before {
+  content: ""; position: absolute; left: -0.6rem; top: 0.45rem; bottom: 0.45rem; width: 3px; border-radius: 0 3px 3px 0;
+  background: linear-gradient(180deg, var(--ic-accent), var(--ic-accent-2)); animation: navBar 220ms ease-out;
+}
+@keyframes navBar { from { transform: scaleY(0.2); opacity: 0; } to { transform: none; opacity: 1; } }
+:global([data-theme="dark"]) .itemActive, :global([data-theme="dark"]) .itemActive:hover { color: var(--ic-accent); }
+.hint { margin-left: auto; font-size: 0.65rem; color: var(--ic-muted); font-weight: 500; }
+.star { position: absolute; right: 0.25rem; padding: 0.25rem; border-radius: 0.4rem; color: var(--ic-muted); opacity: 0; transition: opacity 120ms ease; }
 .row:hover .star, .star:focus-visible, .starOn { opacity: 1; }
 .starOn { color: var(--ic-accent); }
-.foot { border-top: 1px solid var(--ic-border); padding: 0.6rem; display: grid; gap: 0.25rem; }
+.foot { border-top: 1px solid var(--ic-border); padding: 0.6rem; display: grid; gap: 0.2rem; }
+.back { color: var(--ic-text); font-weight: 600; }
+.tip {
+  position: fixed; z-index: 95; transform: translateY(-50%); pointer-events: none; white-space: nowrap;
+  background: var(--ic-text); color: var(--ic-surface); font-size: 0.75rem; font-weight: 600; padding: 0.3rem 0.55rem; border-radius: 0.45rem;
+  box-shadow: var(--ic-shadow-lg); animation: tipIn 140ms ease-out;
+}
+@keyframes tipIn { from { opacity: 0; transform: translate(-4px, -50%); } to { opacity: 1; transform: translate(0, -50%); } }
 .main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.top { min-height: 3.5rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.4rem 1rem; border-bottom: 1px solid var(--ic-border); background: var(--ic-surface); }
-.content { flex: 1; overflow-y: auto; overflow-x: hidden; }
+.top {
+  min-height: 3.75rem; display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.4rem 1rem;
+  border-bottom: 1px solid var(--ic-border); background: color-mix(in srgb, var(--ic-surface) 88%, transparent); backdrop-filter: saturate(1.4) blur(8px);
+}
+.content { flex: 1; overflow-y: auto; overflow-x: hidden; scroll-behavior: smooth; }
+.content:focus { outline: none; }
+.page { animation: pageIn 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes pageIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .backdrop { display: none; }
 .menuBtn { display: none; }
 @media (max-width: 1023px) {
-  .side { position: fixed; inset: 0 auto 0 0; z-index: 75; width: 16rem; transform: translateX(-100%); visibility: hidden; }
-  .sideOpen { transform: none; visibility: visible; box-shadow: var(--ic-shadow-lg); }
-  .sideCollapsed { width: 16rem; }
-  .sideCollapsed .label, .sideCollapsed .groupTitle, .sideCollapsed .star { display: revert; }
-  .sideCollapsed .item { justify-content: flex-start; padding: 0 0.6rem; }
+  .side { position: fixed; inset: 0 auto 0 0; z-index: 75; width: min(18rem, 86vw); transform: translateX(-100%); visibility: hidden; transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0s linear 240ms; }
+  .sideOpen { transform: none; visibility: visible; box-shadow: var(--ic-shadow-lg); transition: transform 240ms cubic-bezier(0.2, 0.8, 0.2, 1); }
+  .sideCollapsed { width: min(18rem, 86vw); }
   .star { opacity: 1; }
-  .backdrop { display: block; position: fixed; inset: 0; z-index: 74; background: rgba(2, 6, 23, 0.45); }
+  .drawerClose { display: inline-flex; }
+  .backdrop { display: block; position: fixed; inset: 0; z-index: 74; background: rgba(2, 6, 23, 0.45); opacity: 0; pointer-events: none; transition: opacity 200ms ease; }
+  .backdropOn { opacity: 1; pointer-events: auto; }
   .menuBtn { display: inline-flex; }
   .collapseBtn { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .side, .collapse, .chev, .page, .tip, .itemActive::before, .backdrop { transition: none !important; animation: none !important; }
 }

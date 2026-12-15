@@ -1,5 +1,5 @@
 "use client";
-import { ClipboardCheck, FlaskConical, Network, RadioTower, ShieldOff } from "lucide-react";
+import { ClipboardCheck, Database, FlaskConical, Network, RadioTower, Server, ShieldOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
 import { fmtBytes, fmtDateTime } from "../client";
@@ -33,6 +33,7 @@ export default function Ha() {
   return (
     <div className="space-y-4">
       <PageHeader title="ระบบ HA และเครื่องสำรอง" subtitle={x.model} actions={<Updated at={x.generatedAt} />} />
+      <HaFlow x={x} />
       <Notice tone="block" title="ไม่มีปุ่ม failover บนเว็บ (ตั้งใจ)">{x.operatorGuidance}</Notice>
       <div className="grid gap-4 xl:grid-cols-3">
         <Card title="บทบาทปัจจุบัน" icon={<Network className="w-4 h-4" />} accent>
@@ -125,6 +126,55 @@ export default function Ha() {
         )}
         <p className={cn("text-[11px] mt-3", s.muted)}>การซ้อมทำบน container แยกที่ไม่มีเครือข่าย ไม่ได้ promote standby จริง และไม่ได้ย้าย VIP — HA ทางกายภาพยังต้องยืนยัน failure domain ของ VMware</p>
       </Card>
+    </div>
+  );
+}
+
+/** PRIMARY → SECONDARY lanes from real sync results. A lane moves only when its data says it is streaming now. */
+function HaFlow({ x }: { x: Ha }) {
+  const sync = x.storageSync ?? {};
+  const st = (v?: string) => (v === "success" || v === "ok" || v === "streaming" ? "healthy" : v ? "degraded" : "unknown");
+  const lanes: { id: string; label: string; status: string; detail: string; live?: boolean }[] = [
+    { id: "db", label: "Database streaming", status: x.replication?.state === "streaming" ? (x.replication.replayLagSeconds > 30 ? "degraded" : "healthy") : x.replication ? "degraded" : "unknown",
+      detail: x.replication ? `lag ${x.replication.replayLagSeconds} วิ · ${fmtBytes(x.replication.replayLagBytes)}` : "ไม่มีข้อมูล", live: x.replication?.state === "streaming" },
+    { id: "storage", label: "Storage sync", status: st(sync.storage?.status), detail: sync.storage ? `${String(sync.storage.primary_files ?? "")}${sync.storage.primary_files !== undefined ? "/" : ""}${String(sync.storage.secondary_files ?? "")} ไฟล์` : "ไม่มีข้อมูล" },
+    { id: "release", label: "Release sync", status: st(sync.release?.status ?? x.releaseSync), detail: x.releaseSync || "—" },
+    { id: "config", label: "Config / Certificate sync", status: st(sync.config?.status), detail: sync.config ? (sync.config.sha256_match === false ? "sha256 ไม่ตรง" : "sha256 ตรงกัน") : "ไม่มีข้อมูล" },
+    { id: "backups", label: "Backup copies", status: st(sync.backups?.status), detail: x.secondary.backupReplica ? `${x.secondary.backupReplica.archives} ชุด` : "—" },
+  ];
+  return (
+    <section className={cn(s.card, "!p-5")} aria-label="แผนผังการซิงก์ HA">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,13rem)_1fr_minmax(0,13rem)] items-center">
+        <HostBox name="PRIMARY" role="ACTIVE · เขียนข้อมูล" status="healthy" icon={<Server className="w-5 h-5" />} vip={x.vip.observedOnPrimary} />
+        <ol className="space-y-2" aria-label="ช่องทางซิงก์">
+          {lanes.map((l) => (
+            <li key={l.id} className={s.lane} data-status={l.status}>
+              <span className={cn(s.laneLine, l.live && s.laneLive)} aria-hidden />
+              <span className={s.laneChip}>
+                <span className="font-semibold">{l.label}</span>
+                <span className={s.muted}>{l.detail}</span>
+                <span className={cn("font-semibold", s.statusText)}>{l.status === "healthy" ? "ปกติ" : l.status === "unknown" ? "ไม่มีข้อมูล" : "ต้องตรวจ"}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        <HostBox name="SECONDARY" role={`STANDBY · ${x.secondary.database?.inRecovery ? "in recovery" : "ตรวจสถานะ"}`} status={x.secondary.state === "healthy" ? "healthy" : "degraded"} icon={<Database className="w-5 h-5" />} vip={x.vip.observedOnSecondary} />
+      </div>
+      <div className={cn("text-[11px] mt-3 flex flex-wrap gap-x-4 gap-y-1", s.muted)}>
+        <span>ซิงก์ล่าสุด <Updated at={x.storageSyncAt} label="" /></span>
+        <span>ความพร้อมสลับเครื่อง: {x.promotionReadiness === "ready" ? "พร้อมตามผลตรวจ" : "ยังไม่พร้อม — ทำด้วยมือตามคู่มือเท่านั้น (ไม่ใช่ Failover Ready)"}</span>
+      </div>
+    </section>
+  );
+}
+
+function HostBox({ name, role, status, icon, vip }: { name: string; role: string; status: string; icon: React.ReactNode; vip: boolean }) {
+  return (
+    <div className={cn(s.groupCard, s.card, "!p-4 text-center")} data-status={status}>
+      <div className={cn(s.groupIcon, "mx-auto")}>{icon}</div>
+      <div className="font-bold mt-2">{name}</div>
+      <div className={cn("text-[11px] font-semibold tracking-wide", s.muted)}>{role}</div>
+      <div className="mt-2 flex justify-center gap-1.5 flex-wrap"><StatusPill status={status} live={status === "healthy"} />{vip && <span className={cn(s.pill, s.s_awaiting_authorization)}>ถือ VIP</span>}</div>
     </div>
   );
 }

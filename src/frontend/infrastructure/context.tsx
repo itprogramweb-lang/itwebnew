@@ -24,9 +24,12 @@ export type Prefs = {
   range: "1h" | "6h" | "24h" | "48h" | "7d" | "30d";
   refreshSeconds: number;
   widgets: { id: string; visible: boolean }[];
+  /** Overview layout: how much each card shows. */
+  view: "compact" | "standard" | "detailed";
 };
 
-export const DEFAULT_WIDGETS = ["health", "topology", "resources", "quick", "activity"];
+/** Overview cards, in their default order. Group cards (g_*) are the status groups; the rest span the full width. */
+export const DEFAULT_WIDGETS = ["topology", "g_hosts", "g_data", "g_backup", "g_deploy", "g_domains", "g_alerts", "resources", "activity", "quick"];
 
 export type InfraCtx = {
   refreshKey: number;
