@@ -14,6 +14,8 @@ import type { User } from "@/types";
 import { ShieldAlert } from "lucide-react";
 import { isWorkspacePath } from "@/frontend/workspace/nav";
 import Link from "next/link";
+import "./admin-dark.css";
+import { AdminThemeBoot, useAdminTheme } from "@/components/dashboard/AdminTheme";
 
 type ComplaintAccessState = {
   canViewComplaints: boolean;
@@ -44,6 +46,7 @@ export default function DashboardLayout({
   const [complaintAccess, setComplaintAccess] = useState<ComplaintAccessState>(defaultComplaintAccess);
   const [complaintAccessLoading, setComplaintAccessLoading] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [theme, setTheme] = useAdminTheme();
 
   useEffect(() => {
     let mounted = true;
@@ -180,7 +183,8 @@ export default function DashboardLayout({
 
   if (loading) {
     return (
-      <div className="notranslate min-h-screen grid place-items-center bg-slate-50" translate="no">
+      <div className="admin-shell notranslate min-h-screen grid place-items-center bg-slate-50" translate="no">
+        <AdminThemeBoot />
         <div className="text-sm text-slate-500">กำลังโหลด...</div>
       </div>
     );
@@ -206,7 +210,7 @@ export default function DashboardLayout({
 
   if (!canViewDashboard) {
     return (
-      <div className="notranslate min-h-screen bg-slate-50 p-4" translate="no">
+      <div className="admin-shell notranslate min-h-screen bg-slate-50 p-4" translate="no">
         <div className="max-w-md mx-auto mt-10 bg-white border border-slate-100 rounded-3xl p-8 text-center">
           <div className="w-14 h-14 mx-auto rounded-2xl bg-slate-50 grid place-items-center text-slate-500 mb-4">
             <ShieldAlert className="w-7 h-7" />
@@ -230,7 +234,7 @@ export default function DashboardLayout({
 
   if (isComplaintsRoute && !staticHasAccess && complaintAccessLoading) {
     return (
-      <div className="notranslate min-h-screen grid place-items-center bg-slate-50" translate="no">
+      <div className="admin-shell notranslate min-h-screen grid place-items-center bg-slate-50" translate="no">
         <div className="text-sm text-slate-500">กำลังตรวจสอบสิทธิ์...</div>
       </div>
     );
@@ -247,7 +251,7 @@ export default function DashboardLayout({
   }
 
   return (
-    <div className="notranslate h-screen bg-slate-50 flex overflow-hidden" translate="no">
+    <div className="admin-shell notranslate h-screen bg-slate-50 flex overflow-hidden" translate="no">
       <DashboardSidebar
         user={user}
         canViewComplaints={complaintAccess.canViewComplaints}
@@ -261,6 +265,8 @@ export default function DashboardLayout({
           user={user}
           isDepartmentHead={complaintAccess.isDepartmentHead}
           onMenuClick={() => setSidebarOpen(true)}
+          theme={theme}
+          onTheme={setTheme}
         />
 
         <main className="flex-1 p-4 lg:p-8 overflow-y-auto overflow-x-hidden">

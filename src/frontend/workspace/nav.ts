@@ -1,8 +1,10 @@
 import type { LucideIcon } from "lucide-react";
 import { Blocks, ServerCog } from "lucide-react";
 
-export type NavItem = { id: string; label: string; href: string; icon: LucideIcon; keywords: string };
-export type NavGroup = { title: string; items: NavItem[] };
+/** `activeFor` marks a link to an anchor of another page (it is highlighted only when that page is active and the hash matches). */
+export type NavItem = { id: string; label: string; href: string; icon: LucideIcon; keywords: string; hint?: string; activeFor?: string };
+/** `key` is stable across label edits, so remembered open/closed state survives wording changes. */
+export type NavGroup = { title: string; key?: string; icon?: LucideIcon; items: NavItem[] };
 export type WorkspaceId = "infrastructure" | "integrations";
 
 export const WORKSPACES: Record<WorkspaceId, { label: string; short: string; href: string; icon: LucideIcon }> = {

@@ -6,6 +6,8 @@ import type { User, UserRole } from "@/types";
 import { roleLabels } from "@/data/users";
 import { cn } from "@/lib/utils";
 import { createBrowserSupabaseClient } from "@/lib/supabase/client";
+import { AdminThemeButton } from "./AdminTheme";
+import type { Theme } from "@/frontend/workspace/prefs";
 
 const dashboardRoleLabels: Record<UserRole, string> = {
   ...roleLabels,
@@ -97,10 +99,14 @@ export default function DashboardHeader({
   user,
   onMenuClick,
   isDepartmentHead = false,
+  theme,
+  onTheme,
 }: {
   user: User;
   onMenuClick: () => void;
   isDepartmentHead?: boolean;
+  theme?: Theme;
+  onTheme?: (t: Theme) => void;
 }) {
   const displayName = user.name?.trim() || user.email?.trim() || "ผู้ใช้งาน";
   const roleLabel = getDashboardRoleLabel(user.role, isDepartmentHead);
@@ -119,6 +125,7 @@ export default function DashboardHeader({
       <div className="flex-1" />
 
       <div className="flex min-w-0 items-center gap-2 sm:gap-3">
+        {theme && onTheme && <AdminThemeButton theme={theme} onChange={onTheme} />}
         <Link
           href="/"
           target="_blank"

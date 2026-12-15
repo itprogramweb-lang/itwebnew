@@ -6,7 +6,7 @@ export const THEME_KEY = "itweb-infra-prefs-v1";
 const SHELL_KEY = "itweb-workspace-shell-v1";
 
 export type Theme = "light" | "dark" | "system";
-export type ShellPrefs = { collapsed: boolean; favorites: string[]; quick: Record<string, string[]> };
+export type ShellPrefs = { collapsed: boolean; favorites: string[]; quick: Record<string, string[]>; closedGroups: string[] };
 
 function readJson<T extends object>(key: string): Partial<T> {
   if (typeof window === "undefined") return {};
@@ -41,6 +41,7 @@ export function useShellPrefs() {
     return {
       collapsed: raw.collapsed === true,
       favorites: Array.isArray(raw.favorites) ? raw.favorites.filter((x) => typeof x === "string").slice(0, 30) : [],
+      closedGroups: Array.isArray(raw.closedGroups) ? raw.closedGroups.filter((x) => typeof x === "string").slice(0, 40) : [],
       quick: Object.fromEntries(Object.entries(raw.quick && typeof raw.quick === "object" ? raw.quick : {}).map(([k, v]) => [k, Array.isArray(v) ? v.filter((x) => typeof x === "string").slice(0, 12) : []])),
     };
   });

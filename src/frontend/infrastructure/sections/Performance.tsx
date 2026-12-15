@@ -3,13 +3,16 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
 import { useInfra } from "../context";
-import { Card, ErrorBox, LoadingCards, Seg, TimeChart, Updated } from "../ui";
+import { Card, ErrorBox, Gauge, LoadingCards, Seg, TimeChart, Updated } from "../ui";
+import { fmtBytes } from "../client";
 
 type Range = "1h" | "24h" | "7d" | "30d";
 type Point = { t: number } & Record<string, number | boolean | null | undefined>;
 type Hist = { points: Point[]; intervalSeconds: number; collectingSince: string | null };
 type Proc = { name: string; cpu: number; rss: number; count: number };
 type Capacity = { perDay: number; days: number; limit: number; basedOnDays: number } | null;
+type Host = { memTotalBytes: number | null; memAvailableBytes: number | null; disks?: { mount: string; totalBytes: number; freeBytes: number; usedPercent: number }[]; disk?: { freeBytes: number; usedPercent: number } | null; observedAt?: string };
+type Servers = { primary: Host; secondary: Host & { state: string } };
 type Perf = { processes: { byCpu: Proc[]; byMemory: Proc[] }; containers: { name: string; cpu: string; memory: string }[]; capacity: { disk: Capacity; inode: Capacity }; note: string };
 
 const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
@@ -29,6 +32,7 @@ export default function Performance() {
   const [range, setRange] = useState<Range>("24h");
   const hist = useInfra<Hist>("history", { range }, { interval: 60 });
   const perf = useInfra<Perf>("performance", undefined, { interval: 90 });
+  const srv = useInfra<Servers>("servers", undefined, { interval: 120 });
   if (!hist.data) return hist.error ? <ErrorBox message={hist.error} onRetry={hist.refresh} /> : <LoadingCards />;
   const points = hist.data.points;
   const capacity = (label: string, c: Capacity | undefined) => c
@@ -40,6 +44,7 @@ export default function Performance() {
         <Seg<Range> label="ช่วงเวลา" value={range} onChange={setRange} options={[{ value: "1h", label: "1 ชม." }, { value: "24h", label: "24 ชม." }, { value: "7d", label: "7 วัน" }, { value: "30d", label: "30 วัน" }]} />
         <span className={cn("text-xs", s.muted)}>เก็บตั้งแต่ <Updated at={hist.data.collectingSince} label="" /></span>
       </div>
+      <Compare latest={points.at(-1)} servers={srv.data} />
       <div className="grid gap-4 xl:grid-cols-2">
         {CHARTS.map((c) => {
           const has = points.some((p) => c.series.some(([key]) => typeof p[key] === "number"));
@@ -70,5 +75,35 @@ export default function Performance() {
         </div>
       )}
     </div>
+  );
+}
+
+/** PRIMARY and SECONDARY side by side: used and remaining, from real readings only (missing values stay empty). */
+function Compare({ latest, servers }: { latest?: Point; servers?: Servers }) {
+  const memPct = (h?: Host) => (h?.memTotalBytes && h.memAvailableBytes !== null && h.memAvailableBytes !== undefined ? 100 * (1 - h.memAvailableBytes / h.memTotalBytes) : null);
+  const root = servers?.primary.disks?.find((d) => d.mount === "/");
+  const rows: { host: string; role: string; items: { label: string; v: number | null; sub: string }[] }[] = [
+    { host: "PRIMARY", role: "Active · เขียนข้อมูล", items: [
+      { label: "CPU", v: typeof latest?.cpu === "number" ? latest.cpu : null, sub: "ตัวอย่างล่าสุด" },
+      { label: "RAM", v: typeof latest?.mem === "number" ? latest.mem : memPct(servers?.primary), sub: servers?.primary.memAvailableBytes ? `เหลือ ${fmtBytes(servers.primary.memAvailableBytes)} จาก ${fmtBytes(servers.primary.memTotalBytes)}` : "—" },
+      { label: "Disk /", v: typeof latest?.disk === "number" ? latest.disk : root?.usedPercent ?? null, sub: root ? `เหลือ ${fmtBytes(root.freeBytes)} จาก ${fmtBytes(root.totalBytes)}` : "—" },
+    ] },
+    { host: "SECONDARY", role: servers ? `Standby · ${servers.secondary.state}` : "Standby", items: [
+      { label: "CPU", v: null, sub: "ช่องทางจำกัดไม่รายงาน CPU" },
+      { label: "RAM", v: memPct(servers?.secondary), sub: servers?.secondary.memAvailableBytes ? `เหลือ ${fmtBytes(servers.secondary.memAvailableBytes)} จาก ${fmtBytes(servers.secondary.memTotalBytes)}` : "ไม่มีข้อมูล" },
+      { label: "Disk", v: servers?.secondary.disk?.usedPercent ?? null, sub: servers?.secondary.disk ? `เหลือ ${fmtBytes(servers.secondary.disk.freeBytes)}` : "ไม่มีข้อมูล" },
+    ] },
+  ];
+  return (
+    <Card title="เครื่องหลักเทียบเครื่องสำรอง" action={servers?.secondary.observedAt ? <Updated at={servers.secondary.observedAt} label="SECONDARY" /> : undefined}>
+      <div className="grid gap-4 lg:grid-cols-2">
+        {rows.map((r) => (
+          <div key={r.host} className={cn("rounded-xl p-4", s.surface2)}>
+            <div className="flex items-baseline justify-between gap-2 mb-3"><span className="font-bold">{r.host}</span><span className={cn("text-xs", s.muted)}>{r.role}</span></div>
+            <div className="grid gap-3 sm:grid-cols-3">{r.items.map((i) => <Gauge key={i.label} label={i.label} value={i.v} sub={i.sub} />)}</div>
+          </div>
+        ))}
+      </div>
+    </Card>
   );
 }

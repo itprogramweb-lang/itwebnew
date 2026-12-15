@@ -1,7 +1,7 @@
 import { fetchSupabaseInternally } from "@/lib/supabase/internal-fetch";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
-import { buildCanonicalUrl } from "@/lib/siteUrl";
+import { canonicalSiteUrl, siteOriginForHost } from "@/lib/siteConfig";
 import { TOO_MANY_MESSAGE, allow, allowRequest } from "@/lib/publicGuard";
 
 const GENERIC_RESET_MESSAGE =
@@ -53,7 +53,8 @@ export async function POST(request: NextRequest) {
     });
 
     await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: buildCanonicalUrl("/reset-password"),
+      // The configured origin the visitor is on (never a raw Host header), so the reset finishes on the same domain.
+      redirectTo: new URL("/reset-password", siteOriginForHost(request.headers.get("host")) ?? canonicalSiteUrl()).toString(),
     });
   } catch (error) {
     console.warn("Password reset request could not be completed", {

@@ -1,13 +1,13 @@
 "use client";
 import { useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Bell, Keyboard, Loader2, RefreshCw } from "lucide-react";
+import { Bell, CheckCircle2, Info, Keyboard, Loader2, RefreshCw, X, XCircle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "./infra.module.css";
 import { readMfaState, type MfaState } from "./client";
 import MfaGate, { mfaBlocks } from "@/frontend/workspace/MfaGate";
 import { DEFAULT_WIDGETS, InfraContext, useInfra, type ActionDef, type InfraCtx, type Prefs, type SectionId } from "./context";
-import { NAV_GROUPS, SECTIONS, sectionPath } from "./sections";
+import { SECTIONS, navGroups, sectionPath } from "./sections";
 import WorkspaceShell, { type PaletteItem } from "@/frontend/workspace/WorkspaceShell";
 import type { NavGroup } from "@/frontend/workspace/nav";
 import ActionDialog from "./ActionDialog";
@@ -34,7 +34,7 @@ import Maintenance from "./sections/Maintenance";
 const PREFS_KEY = "itweb-infra-prefs-v1";
 
 function loadPrefs(): Prefs {
-  const base: Prefs = { theme: "system", density: "comfortable", range: "24h", refreshSeconds: 30, widgets: DEFAULT_WIDGETS.map((id) => ({ id, visible: true })) };
+  const base: Prefs = { theme: "system", density: "comfortable", range: "24h", refreshSeconds: 30, widgets: DEFAULT_WIDGETS.map((id) => ({ id, visible: true })), view: "standard" };
   if (typeof window === "undefined") return base;
   try {
     const raw = JSON.parse(window.localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
@@ -47,6 +47,7 @@ function loadPrefs(): Prefs {
       range: (["1h", "6h", "24h", "48h", "7d", "30d"] as const).includes(raw.range as Prefs["range"]) ? (raw.range as Prefs["range"]) : base.range,
       refreshSeconds: typeof raw.refreshSeconds === "number" && raw.refreshSeconds >= 10 && raw.refreshSeconds <= 300 ? raw.refreshSeconds : base.refreshSeconds,
       widgets,
+      view: raw.view === "compact" || raw.view === "detailed" ? raw.view : "standard",
     };
   } catch {
     return base;
@@ -118,13 +119,7 @@ export default function InfraCenter({ section }: { section: SectionId }) {
     <SectionBody section={section} />
   );
 
-  const groups: NavGroup[] = NAV_GROUPS.map((g) => ({
-    title: g.title,
-    items: g.ids.map((id) => {
-      const x = SECTIONS.find((sec) => sec.id === id)!;
-      return { id: x.id, label: x.label, href: sectionPath(x.id), icon: x.icon, keywords: x.keywords + " " + x.desc };
-    }),
-  }));
+  const groups: NavGroup[] = useMemo(() => navGroups(), []);
   const commands: PaletteItem[] = [
     { key: "a-refresh", label: "รีเฟรชข้อมูลทั้งหมด", hint: "R", kw: "refresh reload", run: refresh },
     { key: "a-help", label: "แสดงปุ่มลัด", hint: "?", kw: "help shortcut", run: () => setHelp(true) },
@@ -141,16 +136,36 @@ export default function InfraCenter({ section }: { section: SectionId }) {
           {mfa && !mfaBlocks(mfa) && <NotificationBell />}
         </>}>
         <div className="px-4 lg:px-8 py-6">
-          <p className={cn("text-sm mb-4", s.muted)}>{SECTIONS.find((x) => x.id === section)?.desc}</p>
+          {!OWN_HEADER.has(section) && section !== "overview" && <PageIntro section={section} />}
           {body}
         </div>
         {help && <ShortcutHelp onClose={() => setHelp(false)} />}
         {action && <ActionDialog action={action} onClose={() => { setAction(null); refresh(); }} onToast={showToast} />}
         {toast && (
-          <div className={s.toast} role="status" style={{ borderLeft: `3px solid ${toast.tone === "ok" ? "var(--ic-ok)" : toast.tone === "bad" ? "var(--ic-bad)" : "var(--ic-info)"}` }}>{toast.msg}</div>
+          <div key={toast.id} className={cn(s.toast, "flex items-start gap-2.5 overflow-hidden")} role={toast.tone === "bad" ? "alert" : "status"} data-status={toast.tone === "ok" ? "healthy" : toast.tone === "bad" ? "offline" : "awaiting_authorization"}>
+            {toast.tone === "ok" ? <CheckCircle2 className={cn("w-4 h-4", s.toastIcon, s.statusText)} /> : toast.tone === "bad" ? <XCircle className={cn("w-4 h-4", s.toastIcon, s.statusText)} /> : <Info className={cn("w-4 h-4", s.toastIcon, s.statusText)} />}
+            <span className="flex-1 min-w-0">{toast.msg}</span>
+            <button type="button" className={cn(s.btnGhost, "rounded p-0.5", s.muted)} aria-label="ปิดข้อความ" onClick={() => setToast(null)}><X className="w-3.5 h-3.5" /></button>
+            <span className={s.toastBar} style={{ background: "var(--st)" }} aria-hidden />
+          </div>
         )}
       </WorkspaceShell>
     </InfraContext.Provider>
+  );
+}
+
+/** Sections that render their own PageHeader; the rest get a consistent title block here. */
+const OWN_HEADER = new Set<SectionId>(["activity", "automation", "backup", "database", "deploy", "docs", "domains", "ha", "incidents", "security", "servers", "settings", "diagnostics"]);
+
+function PageIntro({ section }: { section: SectionId }) {
+  const sec = SECTIONS.find((x) => x.id === section);
+  if (!sec) return null;
+  const Icon = sec.icon;
+  return (
+    <div className="flex items-center gap-3 mb-5">
+      <span className={s.iconChip}><Icon className="w-4 h-4" /></span>
+      <div className="min-w-0"><h2 className="text-lg font-bold leading-tight">{sec.label}</h2><p className={cn("text-sm", s.muted)}>{sec.desc}</p></div>
+    </div>
   );
 }
 

@@ -1,8 +1,8 @@
 "use client";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, ChevronRight, Command, Maximize2, Menu, Minimize2, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Search, Star, Sun } from "lucide-react";
+import { ArrowLeft, ChevronDown, ChevronRight, Command, X, Maximize2, Menu, Minimize2, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Search, Star, Sun } from "lucide-react";
 import { cn } from "@/lib/utils";
 import s from "@/frontend/infrastructure/infra.module.css";
 import w from "./workspace.module.css";
@@ -35,6 +35,8 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
   const [mobileOpen, setMobileOpen] = useState(false);
   const [palette, setPalette] = useState(false);
   const [full, setFull] = useState(false);
+  const [tip, setTip] = useState<{ label: string; top: number; left: number } | null>(null);
+  const navRef = useRef<HTMLElement>(null);
   const prefersDark = usePrefersDark();
   const resolved = theme === "system" ? (prefersDark ? "dark" : "light") : theme;
   const me = WORKSPACES[workspace];
@@ -42,6 +44,10 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
   const all = useMemo(() => groups.flatMap((g) => g.items), [groups]);
   const active = all.find((x) => x.id === activeId);
   const favorites = all.filter((x) => prefs.favorites.includes(`${workspace}:${x.id}`));
+  const groupKey = (g: NavGroup) => `${workspace}:${g.key ?? g.title}`;
+  // The group holding the current page is always open, whatever was remembered, so the active item is never hidden.
+  const isOpen = (g: NavGroup) => g.items.some((x) => x.id === activeId) || !prefs.closedGroups.includes(groupKey(g));
+  const rail = prefs.collapsed && !mobileOpen;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -50,35 +56,68 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
       if (isTyping(e) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === "f") setFull((f) => !f);
       else if (e.key === "t") onTheme(resolved === "dark" ? "light" : "dark");
+      else if (e.key === "[") update((c) => ({ ...c, collapsed: !c.collapsed }));
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onTheme, resolved]);
+  }, [onTheme, resolved, update]);
+
+  // Close the drawer and any tooltip when the page changes (adjusting state during render, not in an effect).
+  const [seenId, setSeenId] = useState(activeId);
+  if (seenId !== activeId) { setSeenId(activeId); setMobileOpen(false); setTip(null); }
 
   const toggleFavorite = (id: string) => {
     const key = `${workspace}:${id}`;
     update((c) => ({ ...c, favorites: c.favorites.includes(key) ? c.favorites.filter((f) => f !== key) : [...c.favorites, key] }));
   };
+  const toggleGroup = (g: NavGroup) => {
+    const key = groupKey(g);
+    update((c) => ({ ...c, closedGroups: c.closedGroups.includes(key) ? c.closedGroups.filter((k) => k !== key) : [...c.closedGroups, key] }));
+  };
+
+  /** Arrow keys move between the visible links and group headers of the sidebar; Home/End jump to the ends. */
+  const onNavKey = (e: React.KeyboardEvent) => {
+    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
+    const els = Array.from(navRef.current?.querySelectorAll<HTMLElement>("[data-nav]") ?? []).filter((el) => el.offsetParent !== null && !el.closest("[inert]"));
+    const i = els.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "Home" ? 0 : e.key === "End" ? els.length - 1 : Math.max(0, Math.min(els.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
+    if (els[next]) { e.preventDefault(); els[next].focus(); }
+  };
+
+  const showTip = (label: string, el: HTMLElement) => {
+    if (!rail) return;
+    const r = el.getBoundingClientRect();
+    setTip({ label, top: r.top + r.height / 2, left: r.right + 10 });
+  };
+  const tipProps = (label: string) => ({
+    onMouseEnter: (e: React.MouseEvent<HTMLElement>) => showTip(label, e.currentTarget),
+    onFocus: (e: React.FocusEvent<HTMLElement>) => showTip(label, e.currentTarget),
+    onMouseLeave: () => setTip(null), onBlur: () => setTip(null),
+  });
 
   const renderItem = (x: NavItem, group: string) => {
     const Icon = x.icon;
     const fav = prefs.favorites.includes(`${workspace}:${x.id}`);
+    const current = x.id === activeId;
     return (
       <li key={group + x.id} className={w.row}>
-        <Link href={x.href} title={x.label} aria-current={x.id === activeId ? "page" : undefined}
-          className={cn(w.item, x.id === activeId && w.itemActive)} onClick={() => setMobileOpen(false)}>
-          <Icon className="w-4 h-4 shrink-0" /><span className={cn(w.label, "truncate pr-5")}>{x.label}</span>
+        <Link href={x.href} data-nav aria-current={current ? "page" : undefined} aria-label={rail ? x.label : undefined}
+          className={cn(w.item, current && w.itemActive)} onClick={() => setMobileOpen(false)} {...tipProps(x.label)}>
+          <Icon className={cn("w-4 h-4 shrink-0", w.icon)} aria-hidden /><span className={cn(w.label, "truncate pr-5")}>{x.label}</span>
+          {x.hint && <span className={cn(w.label, w.hint)}>{x.hint}</span>}
         </Link>
-        <button type="button" className={cn(w.star, fav && w.starOn)} onClick={() => toggleFavorite(x.id)}
-          aria-pressed={fav} aria-label={`${fav ? "นำออกจาก" : "เพิ่มใน"}รายการโปรด: ${x.label}`}>
-          <Star className="w-3.5 h-3.5" fill={fav ? "currentColor" : "none"} />
-        </button>
+        {!x.activeFor && (
+          <button type="button" tabIndex={-1} className={cn(w.star, fav && w.starOn)} onClick={() => toggleFavorite(x.id)}
+            aria-pressed={fav} aria-label={`${fav ? "นำออกจาก" : "เพิ่มใน"}รายการโปรด: ${x.label}`}>
+            <Star className="w-3.5 h-3.5" fill={fav ? "currentColor" : "none"} />
+          </button>
+        )}
       </li>
     );
   };
 
   const paletteItems: PaletteItem[] = [
-    ...all.map((x) => ({ key: "nav-" + x.id, label: x.label, hint: "ไปที่หน้า", kw: x.keywords, run: () => router.push(x.href) })),
+    ...all.filter((x) => !x.activeFor).map((x) => ({ key: "nav-" + x.id, label: x.label, hint: "ไปที่หน้า", kw: x.keywords, run: () => router.push(x.href) })),
     ...commands,
     { key: "ws-other", label: other.label, hint: "สลับ workspace", kw: "workspace switch " + other.short, run: () => router.push(other.href) },
     { key: "ws-back", label: "กลับหลังบ้านจัดการเว็บไซต์", hint: "ออก", kw: "dashboard back กลับ", run: () => router.push("/dashboard") },
@@ -87,28 +126,57 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
   const MyIcon = me.icon;
   return (
     <div className={cn(s.root, w.frame, full && s.fullscreen)} data-theme={resolved} data-density={density}>
-      {mobileOpen && <div className={w.backdrop} onClick={() => setMobileOpen(false)} aria-hidden />}
-      <aside className={cn(w.side, prefs.collapsed && w.sideCollapsed, mobileOpen && w.sideOpen)} aria-label={`เมนู ${me.label}`}>
+      <div className={cn(w.backdrop, mobileOpen && w.backdropOn)} onClick={() => setMobileOpen(false)} aria-hidden />
+      <aside className={cn(w.side, rail && w.sideCollapsed, mobileOpen && w.sideOpen)} aria-label={`เมนู ${me.label}`}>
         <div className={w.brand}>
           <span className={w.logo}><MyIcon className="w-4 h-4" /></span>
-          <span className={cn(w.label, "text-[13px] font-bold leading-tight")}>{me.label}</span>
+          <span className={cn(w.label, "min-w-0")}>
+            <span className="block text-[13px] font-bold leading-tight truncate">{me.label}</span>
+            <span className={cn("block text-[10.5px] leading-tight", s.muted)}>IT RMUTT · Control Center</span>
+          </span>
+          <button type="button" className={cn(s.btn, s.iconBtn, s.btnGhost, w.drawerClose)} onClick={() => setMobileOpen(false)} aria-label="ปิดเมนู"><X className="w-4 h-4" /></button>
         </div>
-        <nav className={w.scroll}>
-          {favorites.length > 0 && (<><div className={w.groupTitle}>รายการโปรด</div><ul>{favorites.map((x) => renderItem(x, "fav-"))}</ul></>)}
-          {groups.map((g) => (<div key={g.title}><div className={w.groupTitle}>{g.title}</div><ul>{g.items.map((x) => renderItem(x, ""))}</ul></div>))}
+        <nav ref={navRef} className={w.scroll} onKeyDown={onNavKey} aria-label="หมวดหมู่">
+          {favorites.length > 0 && (
+            <div className={w.group}>
+              <div className={cn(w.groupTitle, w.groupStatic)}><Star className="w-3 h-3" aria-hidden /><span className={w.label}>รายการโปรด</span></div>
+              <ul>{favorites.map((x) => renderItem(x, "fav-"))}</ul>
+            </div>
+          )}
+          {groups.map((g) => {
+            const open = isOpen(g);
+            const holdsActive = g.items.some((x) => x.id === activeId);
+            const GIcon = g.icon;
+            const listId = `nav-${workspace}-${(g.key ?? g.title).replace(/\s+/g, "-")}`;
+            return (
+              <div key={g.title} className={w.group}>
+                <button type="button" data-nav className={cn(w.groupTitle, holdsActive && w.groupHasActive)} aria-expanded={open} aria-controls={listId}
+                  onClick={() => toggleGroup(g)} {...tipProps(g.title)}>
+                  {GIcon && <GIcon className={cn("w-3.5 h-3.5 shrink-0", w.groupIcon)} aria-hidden />}
+                  <span className={cn(w.label, "flex-1 text-left truncate")}>{g.title}</span>
+                  <ChevronDown className={cn("w-3.5 h-3.5 shrink-0", w.label, w.chev, !open && w.chevClosed)} aria-hidden />
+                </button>
+                <div className={cn(w.collapse, (open || rail) && w.collapseOpen)} inert={!open && !rail}>
+                  <ul id={listId} className={w.collapseInner}>{g.items.map((x) => renderItem(x, ""))}</ul>
+                </div>
+              </div>
+            );
+          })}
         </nav>
         <div className={w.foot}>
-          <Link href={other.href} className={w.item} title={other.label}><other.icon className="w-4 h-4 shrink-0" /><span className={cn(w.label, "truncate")}>{other.short}</span></Link>
-          <Link href="/dashboard" className={w.item} title="กลับหลังบ้าน"><ArrowLeft className="w-4 h-4 shrink-0" /><span className={w.label}>กลับหลังบ้าน</span></Link>
-          <button type="button" className={cn(w.item, w.collapseBtn)} onClick={() => update((c) => ({ ...c, collapsed: !c.collapsed }))} aria-expanded={!prefs.collapsed} title="ย่อ/ขยายเมนู">
-            {prefs.collapsed ? <PanelLeftOpen className="w-4 h-4 shrink-0" /> : <PanelLeftClose className="w-4 h-4 shrink-0" />}<span className={w.label}>ย่อเมนู</span>
+          <Link href={other.href} className={w.item} data-nav {...tipProps(other.label)}><other.icon className="w-4 h-4 shrink-0" /><span className={cn(w.label, "truncate")}>{other.short}</span></Link>
+          <Link href="/dashboard" className={cn(w.item, w.back)} data-nav {...tipProps("กลับหลังบ้านเว็บไซต์")}><ArrowLeft className="w-4 h-4 shrink-0" /><span className={w.label}>กลับหลังบ้านเว็บไซต์</span></Link>
+          <button type="button" className={cn(w.item, w.collapseBtn)} onClick={() => update((c) => ({ ...c, collapsed: !c.collapsed }))} aria-expanded={!prefs.collapsed}
+            aria-label={prefs.collapsed ? "ขยายเมนู ([)" : "ย่อเมนูเหลือไอคอน ([)"} {...tipProps(prefs.collapsed ? "ขยายเมนู" : "ย่อเมนู")}>
+            {prefs.collapsed ? <PanelLeftOpen className="w-4 h-4 shrink-0" /> : <PanelLeftClose className="w-4 h-4 shrink-0" />}<span className={w.label}>ย่อเมนู</span><span className={cn(w.label, s.kbd, "ml-auto")}>[</span>
           </button>
         </div>
       </aside>
+      {tip && <div className={w.tip} role="tooltip" style={{ top: tip.top, left: tip.left }}>{tip.label}</div>}
       <div className={w.main}>
         <header className={w.top}>
           <div className="flex items-center gap-2 min-w-0">
-            <button type="button" className={cn(s.btn, s.iconBtn, w.menuBtn)} onClick={() => setMobileOpen(true)} aria-label="เปิดเมนู"><Menu className="w-4 h-4" /></button>
+            <button type="button" className={cn(s.btn, s.iconBtn, w.menuBtn)} onClick={() => setMobileOpen(true)} aria-label="เปิดเมนู" aria-expanded={mobileOpen}><Menu className="w-4 h-4" /></button>
             <nav aria-label="breadcrumb" className="flex items-center gap-1 min-w-0 text-sm">
               <Link href={me.href} className={cn("hidden md:inline truncate", s.muted)}>{me.short}</Link>
               <ChevronRight className={cn("hidden md:inline w-3.5 h-3.5", s.muted)} />
@@ -121,24 +189,38 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
               <Search className="w-4 h-4" /><span className={cn("hidden xl:inline", s.muted)}>ค้นหา / สั่งงาน</span><span className={s.kbd}>Ctrl K</span>
             </button></span>
             {actions}
-            <button type="button" className={cn(s.btn, s.iconBtn)} title="ธีม (T)" aria-label={`ธีมปัจจุบัน ${theme}`}
-              onClick={() => onTheme(theme === "light" ? "dark" : theme === "dark" ? "system" : "light")}>
-              {theme === "light" ? <Sun className="w-4 h-4" /> : theme === "dark" ? <Moon className="w-4 h-4" /> : <Monitor className="w-4 h-4" />}
-            </button>
+            <ThemeMenu theme={theme} onTheme={onTheme} />
             <span className="hidden sm:contents"><button type="button" className={cn(s.btn, s.iconBtn)} onClick={() => setFull((f) => !f)} aria-label="เต็มจอ" title="เต็มจอ (F)">
               {full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button></span>
           </div>
         </header>
-        <main className={w.content} tabIndex={0} aria-label="เนื้อหาหลัก">
-          {activeId === "overview" && (
-            <QuickActions items={paletteItems} chosen={prefs.quick[workspace] ?? []}
-              onChange={(next) => update((c) => ({ ...c, quick: { ...c.quick, [workspace]: next } }))} />
-          )}
-          {children}
+        <main className={w.content} tabIndex={-1} aria-label="เนื้อหาหลัก">
+          <div key={activeId} className={w.page}>
+            {activeId === "overview" && (
+              <QuickActions items={paletteItems} chosen={prefs.quick[workspace] ?? []}
+                onChange={(next) => update((c) => ({ ...c, quick: { ...c.quick, [workspace]: next } }))} />
+            )}
+            {children}
+          </div>
         </main>
       </div>
       {palette && <Palette items={paletteItems} onClose={() => setPalette(false)} />}
+    </div>
+  );
+}
+
+/** Light / dark / follow the system, as a small segmented control (same choice is shared by both workspaces). */
+function ThemeMenu({ theme, onTheme }: { theme: Theme; onTheme: (t: Theme) => void }) {
+  const opts: { v: Theme; label: string; icon: typeof Sun }[] = [{ v: "light", label: "สว่าง", icon: Sun }, { v: "dark", label: "มืด", icon: Moon }, { v: "system", label: "ตามระบบ", icon: Monitor }];
+  return (
+    <div className={cn(s.seg, "!p-0.5")} role="radiogroup" aria-label="ธีม (T)">
+      {opts.map((o) => (
+        <button key={o.v} type="button" role="radio" aria-checked={theme === o.v} title={`ธีม${o.label}`} aria-label={`ธีม${o.label}`}
+          className={cn(s.segItem, "!h-7 !px-1.5 grid place-items-center", theme === o.v && s.segItemActive)} onClick={() => onTheme(o.v)}>
+          <o.icon className="w-3.5 h-3.5" />
+        </button>
+      ))}
     </div>
   );
 }
