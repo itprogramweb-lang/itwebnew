@@ -145,7 +145,7 @@ try {
     checks.a11y_pages_audited = (checks.a11y_pages_audited ?? 0) + 1;
   };
   overviewEnabled = true;
-  for (const [name, path, marker] of [["diagnostics", "/dashboard/infrastructure/diagnostics", "พบสัญญาณผิดปกติ"], ["developer", "/dashboard/infrastructure/developer", "ขั้นตอนทำงานประจำ"], ["performance", "/dashboard/infrastructure/performance", "แนวโน้มความจุ"], ["maintenance", "/dashboard/infrastructure/maintenance", "รายการตรวจความพร้อม"], ["security", "/dashboard/infrastructure/security", "พบการเดารหัส SSH"], ["domains", "/dashboard/infrastructure/domains", "ตัวช่วยย้ายโดเมน"]]) {
+  for (const [name, path, marker] of [["diagnostics", "/dashboard/infrastructure/diagnostics", "พบสัญญาณผิดปกติ"], ["developer", "/dashboard/infrastructure/developer", "ขั้นตอนทำงานประจำ"], ["performance", "/dashboard/infrastructure/performance", "แนวโน้มความจุ"], ["maintenance", "/dashboard/infrastructure/maintenance", "รายการตรวจความพร้อม"], ["security", "/dashboard/infrastructure/security", "พบการเดารหัส SSH"], ["domains", "/dashboard/infrastructure/domains", "ที่อยู่เว็บไซต์ปัจจุบัน"]]) {
     await go(path);
     checks[`${name}_loads`] = await waitText(marker);
     checks[`${name}_overflow_px`] = await overflow();
@@ -191,15 +191,20 @@ try {
   await shot("desktop-deploy-hybrid");
   FIXTURES.deployment = deployFixture;
   await go("/dashboard/infrastructure/domains");
-  await waitText("ตรวจ DNS ของโดเมน");  // the card, not the sidebar entry that also says "โดเมน"
-  // Wizard: type a domain, run the check, open the preview.
+  await waitText("ที่อยู่เว็บไซต์ปัจจุบัน");  // the page, not the sidebar entry that also says "โดเมน"
+  // Wizard: type a domain, run the check, open the wizard (5 stages, 16 steps), open the preview.
   await js("const i = document.querySelector('[aria-label=\"ชื่อโดเมน\"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, 'www.dept.synthetic.test'); i.dispatchEvent(new Event('input', { bubbles: true })); i.form.requestSubmit()");
   await waitText("DNS ถูกต้อง");
   await sleep(800);
-  await js("[...document.querySelectorAll('button')].find(b => b.innerText.trim() === 'ดูตัวอย่าง').click()");
+  const press = (label) => js("[...document.querySelectorAll('button')].find(b => b.innerText.trim() === arguments[0]).click()", label);
+  await press("เพิ่มโดเมน");
+  await waitText("ระบุโดเมน");
+  await press("ถัดไป"); await press("ถัดไป");
+  await press("ดูตัวอย่าง");
   checks.wizard_preview = await waitText("server_name");
-  checks.wizard_steps = await js("return [...document.querySelectorAll('ol li')].length");
-  checks.wizard_activate_blocked_before_approval = await js("return [...document.querySelectorAll('ol li')].find(l => l.innerText.includes('เปิดใช้ผ่านกลไก')).innerText.includes('ติดเงื่อนไข')");
+  checks.wizard_steps = await js("return Number(document.querySelector('[data-testid=wizard]').getAttribute('data-steps'))");
+  await press("ถัดไป");
+  checks.wizard_activate_blocked_before_approval = await js("return [...document.querySelectorAll('[data-testid=wizard] ul > li')].find(l => l.innerText.includes('เปิดใช้ผ่านกลไก')).innerText.includes('ติดเงื่อนไข')");
   await shot("desktop-domain-wizard");
   for (const [name, path, marker] of [["integrations", "/dashboard/integrations", "โมเดลหลัก"], ["prompts", "/dashboard/integrations/prompts", "กติกาการเรียบเรียงข่าว"], ["credentials", "/dashboard/integrations/credentials", "API key ใน Vault"], ["jobs", "/dashboard/integrations/jobs", "ข่าวสมมติค้างเผยแพร่"], ["overview", "/dashboard/infrastructure", "ภาพรวมระบบ"]]) {
     await go(path);
