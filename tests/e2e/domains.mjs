@@ -44,6 +44,10 @@ const FIXTURES = {
     managed: [{ domain: "www.dept.synthetic.test", role: "alias", status: "pending_dns", addedAt: iso(-48 * H), addedBy: "s***@synthetic.invalid", activatedAt: null }],
     approvedSuffixes: ["synthetic.test"], approvedEndpoints: [], certificateStaging: true, activationAvailable: false,
     blockedReason: "ยังไม่มีปลายทาง (endpoint) ที่อนุมัติสำหรับโดเมน",
+    proxied: [{ domain: "waf.dept.synthetic.test", configured: true, trustedPeers: ["192.0.2.93/32"], originScheme: "http", originEncrypted: false,
+      dnsPointsElsewhere: true, status: "healthy", route: { ok: true, status: 307, location: "https://waf.dept.synthetic.test/login", locationHost: "waf.dept.synthetic.test",
+        redirectsToIp: false, staysOnDomain: true, servedByCurrentRelease: true, edgeAddress: "192.0.2.95", checkedAt: iso(0),
+        edgeCertificate: { issuer: "Let's Encrypt", names: ["waf.dept.synthetic.test"], expiresAt: iso(1900 * H), remainingHours: 1900 } } }],
   },
   overview: {
     components: ["website", "certificate", "secondary", "replication"].map((key) => ({ key, label: key, status: "healthy", detail: "", ageSeconds: 5 })),
@@ -223,6 +227,22 @@ try {
     checks.wizard_back = (await text()).includes("ดูตัวอย่าง");
     await clickText("ปิดตัวช่วย");
     checks.wizard_closes = !(await text()).includes("ปิดตัวช่วย");
+    // Reverse proxy / WAF: listed once, hero names it, the check shows the route and both certificates, never a certificate request.
+    checks.proxy_row = await js("const r=[...document.querySelectorAll('[data-testid=domain-row]')].filter(x=>x.innerText.includes('waf.dept.synthetic.test')); return r.length===1 && r[0].innerText.includes('ผ่าน WAF') && r[0].innerText.includes('ใบรับรองของ WAF')");
+    checks.proxy_hero = await js("return document.querySelector('[data-testid=proxy-access]')?.innerText.includes('waf.dept.synthetic.test') ?? false");
+    FIXTURES["domain.check"] = { ...check, domain: "waf.dept.synthetic.test", mode: "proxy", status: "healthy", message: "ใช้งานผ่าน Reverse Proxy / WAF ได้ถูกต้อง",
+      instructions: { ready: false, text: "โดเมนนี้ใช้งานผ่าน WAF ของมหาวิทยาลัย — ไม่ต้องขอเปลี่ยน DNS และไม่ต้องขอใบรับรองที่เครื่องนี้" }, proxy: FIXTURES.domains.proxied[0] };
+    await js("const r=[...document.querySelectorAll('[data-testid=domain-row]')].find(x=>x.innerText.includes('waf.dept.synthetic.test')); [...r.querySelectorAll('button')].find(b=>b.innerText.trim()==='ตรวจ DNS').click()");
+    checks.proxy_panel = await waitText("เส้นทางผ่าน WAF / Reverse Proxy", 20) && await js("return !!document.querySelector('[data-testid=proxy-panel]')");
+    const pt = await text();
+    checks.proxy_panel_content = pt.includes("ใบรับรองที่ผู้ใช้เห็น (ของ WAF)") && pt.includes("ไม่เข้ารหัส") && pt.includes("ไม่ต้องขอใบรับรอง");
+    await shot("after-proxy-check");
+    await clickText("เชื่อมต่อบริการ");
+    await sleep(600);
+    const ps = await text();
+    checks.proxy_services = ps.includes("https://waf.dept.synthetic.test/api/account/line/callback") && ps.includes("https://waf.dept.synthetic.test/**");
+    await clickText("โดเมน");
+    FIXTURES["domain.check"] = check;
     // Error state: first load failing shows a clear message with retry; data loss is not shown as success.
     failDomains = true;
     await go("/dashboard/infrastructure/domains");
