@@ -12,7 +12,8 @@ import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
 import { fmtDateTime, infraGet } from "../client";
 import { useInfra, useInfraCtx } from "../context";
-import { CopyButton, Empty, ErrorBox, KV, LoadingCards, Notice, PageHeader, StatusPill, Updated } from "../ui";
+import { CopyButton, Empty, ErrorBox, KV, LoadingCards, Notice, PageHeader, StatusPill, Tabs, Updated } from "../ui";
+import DomainPolicyPanel from "./DomainPolicy";
 import { api } from "@/frontend/integrations/data";
 import DomainWizard, { type Check } from "./DomainWizard";
 import {
@@ -34,9 +35,9 @@ type Domains = {
 };
 type Overview = { components: { key: string; status: string; detail?: string }[]; topology?: { edges: { from: string; to: string; label: string }[] } };
 type Connections = { items: ConnItem[]; urls: { lineCallback: string | null; lineWebhook: string | null; site: string | null }; smtpAuth: { unavailable?: boolean; configured?: boolean } | null };
-type Tab = "domains" | "services" | "https" | "history";
+type Tab = "domains" | "policy" | "services" | "https" | "history";
 const TABS: { id: Tab; label: string; icon: typeof Globe }[] = [
-  { id: "domains", label: "โดเมน", icon: Globe }, { id: "services", label: "เชื่อมต่อบริการ", icon: Link2 },
+  { id: "domains", label: "โดเมน", icon: Globe }, { id: "policy", label: "หลายโดเมนและการเข้าผ่าน IP", icon: Settings2 }, { id: "services", label: "เชื่อมต่อบริการ", icon: Link2 },
   { id: "https", label: "HTTPS", icon: Lock }, { id: "history", label: "ประวัติ", icon: History },
 ];
 const STUDIO = "/dashboard/integrations/connections";
@@ -207,18 +208,15 @@ export default function Domains() {
       </div>
 
       <div>
-        <div className={cn(s.tabBar, "p-1 rounded-xl w-fit max-w-full", s.surface3)} role="tablist" aria-label="ส่วนของหน้าโดเมนและ HTTPS">
-          {TABS.map((t) => (
-            <button key={t.id} type="button" role="tab" id={`tab-${t.id}`} aria-selected={tab === t.id} aria-controls={`panel-${t.id}`}
-              className={cn(s.tab, tab === t.id && s.tabActive)} onClick={() => setTab(t.id)}>
-              <t.icon className="w-3.5 h-3.5" aria-hidden />{t.label}
-            </button>
-          ))}
+        <div className="w-fit max-w-full">
+          <Tabs label="ส่วนของหน้าโดเมนและ HTTPS" value={tab} onChange={setTab}
+            items={TABS.map((t) => ({ id: t.id, label: <><t.icon className="w-3.5 h-3.5" aria-hidden />{t.label}</> }))} />
         </div>
-        <div className="mt-4" role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
+        <div className="mt-4" role="tabpanel" aria-label={TABS.find((t) => t.id === tab)?.label} key={tab}>
           {tab === "domains" && <DomainsTab x={x} rows={rows} name={name} setName={setName} check={check} checking={checking} checkErr={checkErr}
             runCheck={runCheck} wizard={wizard} openWizard={openWizard} closeWizard={() => setWizard(null)} ha={ov.data?.components ?? null}
             currentHost={shownHost} refresh={d.refresh} />}
+          {tab === "policy" && <DomainPolicyPanel suffixes={x.approvedSuffixes} servedNames={[...x.current.map((c) => c.domain), ...(x.proxied ?? []).map((p) => p.domain)]} />}
           {tab === "services" && <ServicesTab conn={conn} check={check} endpoints={x.approvedEndpoints} viaProxy={viaProxyOk} />}
           {tab === "https" && <HttpsTab cert={cert} host={shownHost} />}
           {tab === "history" && <HistoryTab />}

@@ -1,4 +1,5 @@
 import "server-only";
+import { trustedOrigins } from "@/lib/siteConfig";
 
 import { createHmac, randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
@@ -260,10 +261,11 @@ const present = (name: string) => !!process.env[name]?.trim();
 
 type Action = { fresh: boolean; run: (args: Args, actor: AdminActor) => Promise<unknown> };
 
+/** Hosts this site is configured to serve (canonical + ADDITIONAL_SITE_ORIGINS), from configuration only. */
 function allowedHosts(): string[] {
-  const hosts = new Set(["sit.rmutt.ac.th", "it.rmutt.ac.th", "203.158.101.98"]);
-  for (const v of [process.env.NEXT_PUBLIC_SITE_URL, process.env.SITE_URL]) {
-    try { if (v) hosts.add(new URL(v).hostname.toLowerCase()); } catch { /* ignore */ }
+  const hosts = new Set<string>();
+  for (const origin of trustedOrigins()) {
+    try { hosts.add(new URL(origin).hostname.toLowerCase()); } catch { /* ignore */ }
   }
   return [...hosts];
 }
