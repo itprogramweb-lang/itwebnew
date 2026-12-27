@@ -78,7 +78,7 @@ export function Gauge({ value, label, warn = 75, bad = 90, sub }: { value?: numb
   const color = v === null ? "var(--ic-stale)" : v >= bad ? "var(--ic-bad)" : v >= warn ? "var(--ic-warn)" : "var(--ic-ok)";
   return (
     <div className="flex flex-col items-center text-center gap-2 min-w-0">
-      <div className={s.gauge} style={{ ["--v" as string]: v ?? 0, ["--c" as string]: color }} role="meter" aria-label={label} aria-valuenow={v === null ? undefined : Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
+      <div className={s.gauge} style={{ ["--v" as string]: v ?? 0, ["--c" as string]: color }} {...(v === null ? { role: "img", "aria-label": `${label}: ไม่มีข้อมูล` } : { role: "meter", "aria-label": label, "aria-valuenow": Math.round(v), "aria-valuemin": 0, "aria-valuemax": 100 })}>
         <span>{v === null ? "—" : `${Math.round(v)}%`}</span>
       </div>
       <div className="min-w-0"><div className="text-sm font-semibold">{label}</div>{sub && <div className={cn("text-[11px] mt-0.5 leading-snug", s.muted)}>{sub}</div>}</div>
@@ -195,9 +195,10 @@ export function Drawer({ open, title, onClose, children }: { open: boolean; titl
 
 export function Meter({ value, warn = 75, bad = 90 }: { value?: number | null; warn?: number; bad?: number }) {
   const v = Math.max(0, Math.min(100, value ?? 0));
-  const color = value === null || value === undefined ? "var(--ic-stale)" : v >= bad ? "var(--ic-bad)" : v >= warn ? "var(--ic-warn)" : "var(--ic-ok)";
+  const known = value !== null && value !== undefined && Number.isFinite(value);
+  const color = !known ? "var(--ic-stale)" : v >= bad ? "var(--ic-bad)" : v >= warn ? "var(--ic-warn)" : "var(--ic-ok)";
   return (
-    <div className={cn("h-1.5 w-full rounded-full overflow-hidden", s.surface3)} role="meter" aria-label="เปอร์เซ็นต์การใช้งาน" aria-valuenow={Math.round(v)} aria-valuemin={0} aria-valuemax={100}>
+    <div className={cn("h-1.5 w-full rounded-full overflow-hidden", s.surface3)} {...(known ? { role: "meter", "aria-label": "เปอร์เซ็นต์การใช้งาน", "aria-valuenow": Math.round(v), "aria-valuemin": 0, "aria-valuemax": 100 } : { role: "img", "aria-label": "เปอร์เซ็นต์การใช้งาน: ไม่มีข้อมูล" })}>
       <div className={cn("h-full rounded-full", s.meterFill)} style={{ width: `${v}%`, background: color }} />
     </div>
   );

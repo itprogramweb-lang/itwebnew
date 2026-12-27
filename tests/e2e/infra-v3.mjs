@@ -1,16 +1,22 @@
 // Browser acceptance for Infrastructure Center V3 and the admin Light/Dark theme (Firefox + geckodriver, synthetic data).
-// node tests/e2e/infra-v3.mjs <screenshot-dir> [--quick]
+// node tests/e2e/infra-v3.mjs <screenshot-dir> [--quick] [--part=nav|pages|responsive|roles]; exits 1 when a check fails.
 // Build first with NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:18999 NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-anon.
 import { spawn } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import net from "node:net";
 import { join } from "node:path";
+import { finish } from "./verdict.mjs";
 import { startFakeBackend, token, USERS, userObject } from "./fake-backend.mjs";
 import { fixtures, opsFixtures, withServerRoles } from "./infra-fixtures.mjs";
 
 const SHOTS = process.argv[2];
 const QUICK = process.argv.includes("--quick");
+// --part=NAME runs one independent part, so that parts can run side by side (each in its own network namespace).
+const PARTS = ["nav", "pages", "responsive", "roles"];
+const PART = process.argv.find((a) => a.startsWith("--part="))?.slice(7);
+if (PART && !PARTS.includes(PART)) throw new Error("unknown part: " + PART);
+const runs = (part) => !PART || PART === part;
 // --before <app-dir>: reference screenshots of an earlier build (no V3 checks).
 const BEFORE_DIR = process.argv.includes("--before") ? process.argv[process.argv.indexOf("--before") + 1] : null;
 if (!SHOTS) throw new Error("usage: infra-v3.mjs <screenshot-dir> [--quick]");
@@ -177,6 +183,7 @@ try {
 
   if (!QUICK_SKIP) {
   // ---------------------------------------------------------------- sidebar and navigation
+  if (runs("nav")) {
   await go("/dashboard/infrastructure");
   checks.overview_loads = await waitFor("document.querySelector('[aria-label=\"สรุปสุขภาพระบบ\"]')");
   checks.sidebar_groups = await js("return [...document.querySelectorAll('aside nav [aria-expanded]')].map(b => b.innerText.trim())");
@@ -258,7 +265,9 @@ try {
   await shot("v3-light-overview-degraded", 1200);
   variant = "normal";
 
+  }
   // ---------------------------------------------------------------- every page, light and dark, desktop
+  if (runs("pages")) {
   const themes = QUICK ? ["light"] : ["light", "dark"];
   checks.infra_pages = {};
   for (const theme of themes) {
@@ -332,7 +341,9 @@ try {
   await sleep(1500);
   checks.public_site_untouched = await js("return document.documentElement.getAttribute('data-admin-theme') === null && !document.querySelector('.admin-shell')");
 
+  }
   // ---------------------------------------------------------------- responsive
+  if (runs("responsive")) {
   await setTheme("light");
   checks.responsive = {};
   for (const w of QUICK ? [360, 1440] : [360, 390, 768, 1024, 1280, 1440, 1920]) {
@@ -362,7 +373,8 @@ try {
     }
   }
   await viewport(null);
-  await serverRoleChecks();
+  }
+  if (runs("roles")) await serverRoleChecks();
   checks.console_errors = [...new Set(consoleErrors)].slice(0, 20);
   }
   bidi.close();
@@ -391,6 +403,5 @@ try {
   rmSync(home, { recursive: true, force: true });
 }
 checks.broker_ops_called = [...new Set(calls)].sort();
-writeFileSync(join(SHOTS, "infra-v3-e2e.json"), JSON.stringify(checks, null, 1));
-console.log(JSON.stringify(checks, null, 1));
-process.exit(0);
+writeFileSync(join(SHOTS, `infra-v3-e2e${PART ? "-" + PART : ""}.json`), JSON.stringify(checks, null, 1));
+finish(checks);

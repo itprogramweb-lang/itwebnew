@@ -6,6 +6,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import net from "node:net";
 import { join } from "node:path";
+import { finish } from "./verdict.mjs";
 import { startFakeBackend, token, USERS, userObject } from "./fake-backend.mjs";
 
 const SHOTS = process.argv[2];
@@ -278,5 +279,4 @@ try {
   await sleep(1500);
   rmSync(home, { recursive: true, force: true });
 }
-console.log(JSON.stringify(checks, null, 1));
-process.exit(0);
+finish(checks);

@@ -166,6 +166,8 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
         <div className={w.foot}>
           <Link href={other.href} className={w.item} data-nav {...tipProps(other.label)}><other.icon className="w-4 h-4 shrink-0" /><span className={cn(w.label, "truncate")}>{other.short}</span></Link>
           <Link href="/dashboard" className={cn(w.item, w.back)} data-nav {...tipProps("กลับหลังบ้านเว็บไซต์")}><ArrowLeft className="w-4 h-4 shrink-0" /><span className={w.label}>กลับหลังบ้านเว็บไซต์</span></Link>
+          {/* on phones the page title needs the header, so the theme switch lives in the menu drawer */}
+          <div className="sm:hidden px-2 pb-2"><ThemeMenu theme={theme} onTheme={onTheme} /></div>
           <button type="button" className={cn(w.item, w.collapseBtn)} onClick={() => update((c) => ({ ...c, collapsed: !c.collapsed }))} aria-expanded={!prefs.collapsed}
             aria-label={prefs.collapsed ? "ขยายเมนู ([)" : "ย่อเมนูเหลือไอคอน ([)"} {...tipProps(prefs.collapsed ? "ขยายเมนู" : "ย่อเมนู")}>
             {prefs.collapsed ? <PanelLeftOpen className="w-4 h-4 shrink-0" /> : <PanelLeftClose className="w-4 h-4 shrink-0" />}<span className={w.label}>ย่อเมนู</span><span className={cn(w.label, s.kbd, "ml-auto")}>[</span>
@@ -180,7 +182,7 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
             <nav aria-label="breadcrumb" className="flex items-center gap-1 min-w-0 text-sm">
               <Link href={me.href} className={cn("hidden md:inline truncate", s.muted)}>{me.short}</Link>
               <ChevronRight className={cn("hidden md:inline w-3.5 h-3.5", s.muted)} />
-              <h1 className="font-bold truncate">{active?.label ?? me.label}</h1>
+              <h1 className="font-bold leading-relaxed line-clamp-2 sm:line-clamp-1">{active?.label ?? me.label}</h1>
             </nav>
           </div>
           <div className="flex items-center gap-1.5">
@@ -189,13 +191,13 @@ export default function WorkspaceShell({ workspace, groups, activeId, theme, onT
               <Search className="w-4 h-4" /><span className={cn("hidden xl:inline", s.muted)}>ค้นหา / สั่งงาน</span><span className={s.kbd}>Ctrl K</span>
             </button></span>
             {actions}
-            <ThemeMenu theme={theme} onTheme={onTheme} />
+            <span className="hidden sm:contents"><ThemeMenu theme={theme} onTheme={onTheme} /></span>
             <span className="hidden sm:contents"><button type="button" className={cn(s.btn, s.iconBtn)} onClick={() => setFull((f) => !f)} aria-label="เต็มจอ" title="เต็มจอ (F)">
               {full ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button></span>
           </div>
         </header>
-        <main className={w.content} tabIndex={-1} aria-label="เนื้อหาหลัก">
+        <main className={w.content} tabIndex={0} aria-label="เนื้อหาหลัก">
           <div key={activeId} className={w.page}>
             {activeId === "overview" && (
               <QuickActions items={paletteItems} chosen={prefs.quick[workspace] ?? []}
