@@ -353,7 +353,7 @@ function ProxyPanel({ v, domain }: { v: ProxyView; domain: string }) {
   const st = proxyRouteState(v);
   // Sign-in and password changes go from the browser straight to the Supabase URL; they skip the WAF hop only when that URL is elsewhere over HTTPS.
   const authUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  const passwordsDirect = authUrl.startsWith("https://") && siteHost(authUrl) !== domain;
+  const passwordsDirect = process.env.NEXT_PUBLIC_SAME_ORIGIN_GATEWAY !== "1" && authUrl.startsWith("https://") && siteHost(authUrl) !== domain;
   const r = v.route;
   const edge = r.edgeCertificate;
   return (

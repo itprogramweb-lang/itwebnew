@@ -66,14 +66,20 @@ test("change preview separates automatic, release and external work", () => {
 
 test("the browser uses the gateway on the origin it is on, only when the gateway is the site's own origin", () => {
   const ip = "https://192.0.2.98";
-  assert.equal(browserSupabaseUrl(ip, ip, { origin: "https://sit.rmutt.ac.th", protocol: "https:" }), "https://sit.rmutt.ac.th");
-  assert.equal(browserSupabaseUrl(ip, ip, { origin: ip, protocol: "https:" }), ip);
-  assert.equal(browserSupabaseUrl("https://abc.supabase.co", ip, { origin: "https://sit.rmutt.ac.th", protocol: "https:" }), "https://abc.supabase.co");
-  assert.equal(browserSupabaseUrl("http://127.0.0.1:18999", "http://127.0.0.1:3000", { origin: "http://127.0.0.1:3000", protocol: "http:" }), "http://127.0.0.1:18999");
-  assert.equal(browserSupabaseUrl(ip, ip, null), ip);
-  assert.equal(browserSupabaseUrl(ip, ip, { origin: "http://sit.rmutt.ac.th", protocol: "http:" }), ip);
+  assert.equal(browserSupabaseUrl(ip, ip, { origin: "https://sit.rmutt.ac.th", protocol: "https:" }, true), "https://sit.rmutt.ac.th");
+  assert.equal(browserSupabaseUrl(ip, ip, { origin: ip, protocol: "https:" }, true), ip);
+  assert.equal(browserSupabaseUrl("https://abc.supabase.co", ip, { origin: "https://sit.rmutt.ac.th", protocol: "https:" }, true), "https://abc.supabase.co");
+  assert.equal(browserSupabaseUrl("http://127.0.0.1:18999", "http://127.0.0.1:3000", { origin: "http://127.0.0.1:3000", protocol: "http:" }, true), "http://127.0.0.1:18999");
+  assert.equal(browserSupabaseUrl(ip, ip, null, true), ip);
+  assert.equal(browserSupabaseUrl(ip, ip, { origin: "http://sit.rmutt.ac.th", protocol: "http:" }, true), ip);
   // The session cookie keeps the name derived from the configured URL, whatever origin is used.
   assert.equal(supabaseStorageKey(ip), "sb-192-auth-token");
+});
+
+test("passwords keep going to the configured HTTPS gateway unless the domain is declared encrypted to the origin", () => {
+  const ip = "https://192.0.2.98", here = { origin: "https://sit.rmutt.ac.th", protocol: "https:" };
+  assert.equal(browserSupabaseUrl(ip, ip, here), ip);
+  assert.equal(browserSupabaseUrl(ip, ip, here, false), ip);
 });
 
 test("stored media links become root-relative only for the site's own gateway", () => {

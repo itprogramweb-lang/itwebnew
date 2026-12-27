@@ -8,9 +8,9 @@ function getEnv() {
   const configured = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!configured || !key) throw new Error("Missing Supabase env vars.");
-  // Same-origin gateway: a visitor on any served domain talks to that domain, never to the raw IP.
+  // Same-origin gateway (opt-in, see browserSupabaseUrl): a visitor on any served domain talks to that domain.
   const here = typeof window === "undefined" ? null : { origin: window.location.origin, protocol: window.location.protocol };
-  const url = browserSupabaseUrl(configured, process.env.NEXT_PUBLIC_SITE_URL, here);
+  const url = browserSupabaseUrl(configured, process.env.NEXT_PUBLIC_SITE_URL, here, process.env.NEXT_PUBLIC_SAME_ORIGIN_GATEWAY === "1");
   return { url, key, configured };
 }
 

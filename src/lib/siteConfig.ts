@@ -60,8 +60,13 @@ export function supabaseStorageKey(configured: string): string {
  * The Supabase URL a browser should call. When the configured gateway is the website's own origin (the gateway is
  * served by the same web server under /auth/v1, /rest/v1, /storage/v1), the browser uses the origin it is on, so a
  * visitor on a domain never needs the raw IP. Otherwise the configured URL is used unchanged.
+ *
+ * Off unless `encryptedToOrigin` is true (NEXT_PUBLIC_SAME_ORIGIN_GATEWAY=1): sign-in sends passwords and TOTP codes
+ * to this URL, and a reverse proxy in front of a domain may forward to this server over plain HTTP. Turn it on only
+ * when every served domain is encrypted all the way to this server.
  */
-export function browserSupabaseUrl(configured: string, site: string | undefined, here: { origin: string; protocol: string } | null): string {
+export function browserSupabaseUrl(configured: string, site: string | undefined, here: { origin: string; protocol: string } | null, encryptedToOrigin = false): string {
+  if (!encryptedToOrigin) return configured;
   try {
     const gateway = new URL(configured);
     const siteUrl = site ? new URL(site) : null;
