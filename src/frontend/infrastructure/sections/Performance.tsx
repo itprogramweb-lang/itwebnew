@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
+import { SERVER_NAME, roleText, serverState, type ServerRoles } from "@/lib/infra/serverRoles";
 import { useInfra } from "../context";
 import { Card, ErrorBox, Gauge, LoadingCards, Seg, TimeChart, Updated } from "../ui";
 import { fmtBytes } from "../client";
@@ -12,7 +13,7 @@ type Hist = { points: Point[]; intervalSeconds: number; collectingSince: string 
 type Proc = { name: string; cpu: number; rss: number; count: number };
 type Capacity = { perDay: number; days: number; limit: number; basedOnDays: number } | null;
 type Host = { memTotalBytes: number | null; memAvailableBytes: number | null; disks?: { mount: string; totalBytes: number; freeBytes: number; usedPercent: number }[]; disk?: { freeBytes: number; usedPercent: number } | null; observedAt?: string };
-type Servers = { primary: Host; secondary: Host & { state: string } };
+type Servers = { primary: Host; secondary: Host & { state: string }; servers?: ServerRoles };
 type Perf = { processes: { byCpu: Proc[]; byMemory: Proc[] }; containers: { name: string; cpu: string; memory: string }[]; capacity: { disk: Capacity; inode: Capacity }; note: string };
 
 const mb = (n: number) => `${Math.round(n / 1048576)} MB`;
@@ -78,24 +79,24 @@ export default function Performance() {
   );
 }
 
-/** PRIMARY and SECONDARY side by side: used and remaining, from real readings only (missing values stay empty). */
+/** Server A and Server B side by side: used and remaining, from real readings only (missing values stay empty). */
 function Compare({ latest, servers }: { latest?: Point; servers?: Servers }) {
   const memPct = (h?: Host) => (h?.memTotalBytes && h.memAvailableBytes !== null && h.memAvailableBytes !== undefined ? 100 * (1 - h.memAvailableBytes / h.memTotalBytes) : null);
   const root = servers?.primary.disks?.find((d) => d.mount === "/");
   const rows: { host: string; role: string; items: { label: string; v: number | null; sub: string }[] }[] = [
-    { host: "PRIMARY", role: "Active · เขียนข้อมูล", items: [
+    { host: SERVER_NAME.a, role: servers ? roleText(serverState(servers.servers, "a")) : "—", items: [
       { label: "CPU", v: typeof latest?.cpu === "number" ? latest.cpu : null, sub: "ตัวอย่างล่าสุด" },
       { label: "RAM", v: typeof latest?.mem === "number" ? latest.mem : memPct(servers?.primary), sub: servers?.primary.memAvailableBytes ? `เหลือ ${fmtBytes(servers.primary.memAvailableBytes)} จาก ${fmtBytes(servers.primary.memTotalBytes)}` : "—" },
       { label: "Disk /", v: typeof latest?.disk === "number" ? latest.disk : root?.usedPercent ?? null, sub: root ? `เหลือ ${fmtBytes(root.freeBytes)} จาก ${fmtBytes(root.totalBytes)}` : "—" },
     ] },
-    { host: "SECONDARY", role: servers ? `Standby · ${servers.secondary.state}` : "Standby", items: [
+    { host: SERVER_NAME.b, role: servers ? roleText(serverState(servers.servers, "b")) : "—", items: [
       { label: "CPU", v: null, sub: "ช่องทางจำกัดไม่รายงาน CPU" },
       { label: "RAM", v: memPct(servers?.secondary), sub: servers?.secondary.memAvailableBytes ? `เหลือ ${fmtBytes(servers.secondary.memAvailableBytes)} จาก ${fmtBytes(servers.secondary.memTotalBytes)}` : "ไม่มีข้อมูล" },
       { label: "Disk", v: servers?.secondary.disk?.usedPercent ?? null, sub: servers?.secondary.disk ? `เหลือ ${fmtBytes(servers.secondary.disk.freeBytes)}` : "ไม่มีข้อมูล" },
     ] },
   ];
   return (
-    <Card title="เครื่องหลักเทียบเครื่องสำรอง" action={servers?.secondary.observedAt ? <Updated at={servers.secondary.observedAt} label="SECONDARY" /> : undefined}>
+    <Card title="Server A เทียบ Server B" action={servers?.secondary.observedAt ? <Updated at={servers.secondary.observedAt} label={SERVER_NAME.b} /> : undefined}>
       <div className="grid gap-4 lg:grid-cols-2">
         {rows.map((r) => (
           <div key={r.host} className={cn("rounded-xl p-4", s.surface2)}>

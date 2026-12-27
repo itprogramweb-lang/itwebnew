@@ -5,6 +5,7 @@ import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
 import { fmtBytes, fmtDateTime, fmtDuration, fmtPct } from "../client";
 import { useInfra, useInfraCtx } from "../context";
+import { SERVER_NAME, serverState, yesNo, type ServerRoles } from "@/lib/infra/serverRoles";
 import {
   Card, CopyButton, Copyable, Drawer, Empty, ErrorBox, KV, LoadingCards, Meter, Notice, PageHeader, SearchInput, Seg, StatusPill, TimeChart, Updated,
 } from "../ui";
@@ -14,7 +15,8 @@ type Svc = { id: string; unit: string; label: string; category: string; status: 
 type Ctr = { name: string; image: string; state: string; health: string | null; restartCount: number | null; startedAt: string; finishedAt: string | null; exitCode: number | null; project: string; role: string; failingStreak: number | null; lastHealthFailure: string | null; stats: { cpu: string; mem: string; memPct: string } | null };
 type Servers = {
   primary: { hostname: string; os: string; kernel: string; arch: string; cpuModel: string; cpuCores: number; memTotalBytes: number; memAvailableBytes: number; swapTotalBytes: number; swapFreeBytes: number; uptimeSeconds: number; bootTime: string; load: number[]; disks: Disk[]; addresses: { interface: string; cidr: string }[]; role: string; observedAt: string };
-  secondary: { hostname: string; role: string; observedAt: string; ageSeconds: number; state: string; memTotalBytes: number | null; memAvailableBytes: number | null; disk: { freeBytes: number; usedPercent: number } | null; keepalived: string; nginx: string; vipHeldHere: boolean; standbyContainer: { state: string; health: string; restartCount: number } | null; database: { inRecovery: boolean; walReceiver: string; timeline: number; secondsSinceLastReplayedTransaction: number } | null; problems: string[]; notCollected: string[]; notCollectedReason: string };
+  secondary: { hostname: string; role: string; observedAt: string; ageSeconds: number; state: string; memTotalBytes: number | null; memAvailableBytes: number | null; disk: { freeBytes: number; usedPercent: number } | null; keepalived: string; nginx: string; vipHeldHere: boolean | null; standbyContainer: { state: string; health: string; restartCount: number } | null; database: { inRecovery: boolean; walReceiver: string; timeline: number; secondsSinceLastReplayedTransaction: number } | null; problems: string[]; notCollected: string[]; notCollectedReason: string };
+  servers?: ServerRoles;
   services: Svc[];
   containers: { available: boolean; items: Ctr[]; observedAt?: string };
 };
@@ -33,10 +35,10 @@ export default function Servers() {
     <div>
       <PageHeader title="เซิร์ฟเวอร์และบริการ" subtitle="ข้อมูลเครื่องจริง, Docker container, บริการ systemd และ log ที่ผ่านการซ่อนข้อมูลลับ"
         actions={<><Updated at={d.at} /><Seg label="มุมมอง" value={tab} onChange={setTab} options={[
-          { value: "primary", label: "PRIMARY" }, { value: "secondary", label: "SECONDARY" }, { value: "docker", label: "Docker" },
+          { value: "primary", label: SERVER_NAME.a }, { value: "secondary", label: SERVER_NAME.b }, { value: "docker", label: "Docker" },
           { value: "services", label: "บริการ" }, { value: "logs", label: "Log" }]} /></>} />
       {tab === "primary" && <Primary p={d.data.primary} />}
-      {tab === "secondary" && <Secondary x={d.data.secondary} />}
+      {tab === "secondary" && <Secondary x={d.data.secondary} reachable={serverState(d.data.servers, "b").reachable} />}
       {tab === "docker" && <Docker c={d.data.containers} />}
       {tab === "services" && <Services list={d.data.services} onLogs={(id) => { setLogUnit(id); setTab("logs"); }} />}
       {tab === "logs" && <LogViewer services={d.data.services} unit={logUnit} setUnit={setLogUnit} />}
@@ -92,32 +94,32 @@ function Primary({ p }: { p: Servers["primary"] }) {
   );
 }
 
-function Secondary({ x }: { x: Servers["secondary"] }) {
+function Secondary({ x, reachable }: { x: Servers["secondary"]; reachable: boolean }) {
   const ctx = useInfraCtx();
   const h = useInfra<Hist>("history", { range: ctx.prefs.range }, { interval: 60 });
   const mem = x.memTotalBytes && x.memAvailableBytes !== null ? 100 * (1 - (x.memAvailableBytes ?? 0) / x.memTotalBytes) : null;
   return (
     <div className="grid gap-4 xl:grid-cols-3">
-      <Card title="เครื่องสำรอง (SECONDARY)" icon={<Server className="w-4 h-4" />} accent>
+      <Card title={SERVER_NAME.b} icon={<Server className="w-4 h-4" />} accent>
         <KV rows={[
           ["Hostname", <Copyable key="h" value={x.hostname} />],
           ["บทบาท", x.role],
-          ["สถานะ", <StatusPill key="s" status={x.state === "healthy" ? "healthy" : "degraded"} live />],
+          ["สถานะ", <StatusPill key="s" status={!reachable ? "offline" : x.state === "healthy" ? "healthy" : "degraded"} label={reachable ? undefined : "ติดต่อไม่ได้"} live={reachable} />],
           ["ข้อมูลล่าสุด", <Updated key="u" at={x.observedAt} label="" />],
-          ["Standby DB", x.database ? `${x.database.inRecovery ? "in recovery (อ่านอย่างเดียว)" : "ไม่อยู่ใน recovery!"} · WAL ${x.database.walReceiver} · timeline ${x.database.timeline}` : "—"],
+          ["Standby DB", x.database ? `${x.database.inRecovery ? "in recovery (อ่านอย่างเดียว)" : "เขียนได้ (ไม่อยู่ใน recovery)"} · WAL ${x.database.walReceiver} · timeline ${x.database.timeline}` : "ไม่ทราบ"],
           ["Container standby", x.standbyContainer ? `${x.standbyContainer.state} / ${x.standbyContainer.health} · restart ${x.standbyContainer.restartCount}` : "—"],
           ["RAM", mem !== null ? `${fmtPct(mem)} (ว่าง ${fmtBytes(x.memAvailableBytes)})` : "—"],
           ["Disk", x.disk ? `${fmtPct(x.disk.usedPercent)} · ว่าง ${fmtBytes(x.disk.freeBytes)}` : "—"],
-          ["Keepalived / Nginx", `${x.keepalived} / ${x.nginx}`],
-          ["ถือ VIP อยู่", x.vipHeldHere ? "ใช่" : "ไม่"],
-          ["ปัญหาที่พบ", x.problems?.length ? x.problems.join(", ") : "ไม่มี"],
+          ["Keepalived / Nginx", `${x.keepalived ?? "ไม่ทราบ"} / ${x.nginx ?? "ไม่ทราบ"}`],
+          ["ถือ VIP อยู่", yesNo(x.vipHeldHere)],
+          ["ปัญหาที่พบ", !reachable ? "ติดต่อเครื่องไม่ได้" : x.problems?.length ? x.problems.join(", ") : "ไม่มี"],
         ]} />
       </Card>
       <div className="xl:col-span-2 space-y-4">
         <Notice tone="info" title="ข้อมูลที่ไม่ได้เก็บจากเครื่องสำรอง">
           {x.notCollected.join(", ")} — {x.notCollectedReason}
         </Notice>
-        <Card title="RAM / Disk ของเครื่องสำรอง และ replication lag (ย้อนหลังจริง)">
+        <Card title="RAM / Disk ของ Server B และ replication lag (ย้อนหลังจริง)">
           <TimeChart points={h.data?.points ?? []} yMax={100} intervalSeconds={h.data?.intervalSeconds} series={[
             { key: "s_mem", label: "RAM", color: "var(--ic-chart-2)", format: (n) => `${n.toFixed(0)}%` },
             { key: "s_disk", label: "Disk", color: "var(--ic-chart-3)", format: (n) => `${n.toFixed(0)}%` },

@@ -6,8 +6,17 @@ const nowS = Math.floor(Date.now() / 1000);
 const IP = "192.0.2.98";
 const comp = (key, label, status, detail, source, ageMs = -40_000) => ({ key, label, status, detail, source, observedAt: iso(ageMs), ageSeconds: Math.round(-ageMs / 1000) });
 
+const B_DOWN_FOR = 2 * H;
+/** Server roles as broker 1.3 reports them. standby_down copies the shape of the outage of 2026-12-27; switched = after a manual switchover. */
+export function roles(variant) {
+  if (variant === "standby_down") return { activeWriter: "PRIMARY", a: { role: "active", reachable: true, holdsVip: true }, b: { role: "unknown", reachable: false, holdsVip: null, lastContactAt: iso(-B_DOWN_FOR) } };
+  if (variant === "switched") return { activeWriter: "SECONDARY", a: { role: "standby", reachable: true, holdsVip: false }, b: { role: "active", reachable: true, holdsVip: true, lastContactAt: iso(-60_000) } };
+  return { activeWriter: "PRIMARY", a: { role: "active", reachable: true, holdsVip: true }, b: { role: "standby", reachable: true, holdsVip: false, lastContactAt: iso(-60_000) } };
+}
+
 export function fixtures({ variant = "normal" } = {}) {
   const degraded = variant === "degraded";
+  const down = variant === "standby_down";
   const components = [
     comp("website", "เว็บไซต์", "healthy", "HTTP 200 · 142 ms", "broker HTTP probe 127.0.0.1"),
     comp("primary", "PRIMARY", "healthy", "CPU 14% · RAM 46% · Disk 38%", "/proc"),
@@ -22,6 +31,11 @@ export function fixtures({ variant = "normal" } = {}) {
     comp("certificate", "ใบรับรอง HTTPS", "healthy", `หมดอายุ ${iso(117 * H)} (เหลือ 117 ชม.)`, "telemetry"),
     { ...comp("incidents", "เหตุการณ์ที่ยังเปิดอยู่", degraded ? "degraded" : "healthy", degraded ? "1 รายการ" : "0 รายการ", "broker alert rules", 0), count: degraded ? 1 : 0 },
   ];
+  if (down) {
+    components[2] = comp("secondary", "SECONDARY", "offline", "ติดต่อเครื่องไม่ได้ — ไม่ทราบสถานะฐานข้อมูลและดิสก์", "itweb-ha-monitor", -B_DOWN_FOR);
+    components[5] = comp("replication", "Database replication", "degraded", "ไม่ได้เชื่อมต่อ · เก็บ WAL รอไว้ 5.2 MB (slot reserved)", "itweb-ha-monitor");
+    components[6] = comp("storage_sync", "Storage sync", "degraded", "รอบล่าสุดไม่สำเร็จ — ไม่มีผลเปรียบเทียบ", "itweb-replica-sync (ทุก 10 นาที)");
+  }
   if (variant === "failing") components[0] = comp("website", "เว็บไซต์", "offline", "HTTP 502 · 30 ms", "broker HTTP probe 127.0.0.1");
   const points = Array.from({ length: 180 }, (_, i) => ({ t: nowS - (179 - i) * 60, cpu: 9 + 6 * Math.sin(i / 9) + (i % 5), mem: 45 + (i % 7) / 3, swap: 0, disk: 38, inode: 6, dr: 1500 + 300 * (i % 4), dw: 8000 + 900 * (i % 6), rx: 60000 + 25000 * Math.sin(i / 7) ** 2, tx: 22000 + 9000 * Math.cos(i / 5) ** 2, neterr: 0, app_ms: 120 + 40 * Math.sin(i / 11) ** 2, app_ok: true, load1: 0.4 + (i % 9) / 20 }));
   const latest = { ...points.at(-1), app_status: variant === "failing" ? 502 : 200 };
@@ -86,7 +100,7 @@ export function fixtures({ variant = "normal" } = {}) {
   const svc = (unit, label, category) => ({ id: unit, unit, label, category, status: "healthy", activeState: "active", subState: "running", result: "success", restarts: 0, since: iso(-80 * H), memoryBytes: 2.4e8, oneshot: false });
   const ctr = (name, role) => ({ name, image: "synthetic/" + role, state: "running", health: "healthy", restartCount: 0, startedAt: iso(-80 * H), finishedAt: null, exitCode: null, project: "itweb-migration", role, failingStreak: 0, lastHealthFailure: null });
   return {
-    overview: { components, topology, latest, telemetryAt: iso(-31_000), brokerVersion: "1.2.0" },
+    overview: { components, topology, latest, telemetryAt: iso(-31_000), brokerVersion: "1.3.0" },
     history: { range: "24h", points, collectingSince: iso(-30 * 24 * H), intervalSeconds: 60, lastSampleAt: iso(-20_000) },
     incidents,
     activity: { items: [
@@ -204,4 +218,24 @@ export function opsFixtures({ waiting = true } = {}) {
     guard: { installed: true, stale: false, generatedAt: nowS, watched: { files: 12, ports: 4, unreadable: [] }, ssh: { failed: 25, accepted: [{ user: "synthetic", from: "192.0.x.x", method: "publickey" }] }, firewall: { blocked: 3 }, healing: { enabled: false, last: null }, findings: [{ id: "ssh:bruteforce:x", category: "ssh", severity: "high", title: "พบการเดารหัส SSH", detail: "สังเคราะห์", firstSeen: nowS }] },
     security: { fail2ban: { available: true, currentlyBanned: 0, totalFailed: 0, totalBanned: 0 }, listeners: { publicPorts: [443], loopbackCount: 3 }, mfa: [{ role: "super_admin", users: 1, totpVerified: 1 }], authEvents7d: [], authRecent: [], failedLogins24h: 0, updates: { pending: 1, security: 0 }, unattendedUpgrades: true, controls: null, certificate: { state: "available", remainingHours: 100, chainTrusted: true }, policy: {}, credentials: [], githubGates: null, brokerAudit: [] },
   };
+}
+
+/** Applies the server-role variants to the merged answers. "standby_down_old_broker" is byte for byte what broker 1.1/1.2 sent during the outage. */
+export function withServerRoles(F, variant) {
+  const old = variant === "standby_down_old_broker";
+  const servers = old ? undefined : roles(variant);
+  const out = { ...F, overview: { ...F.overview, servers }, ha: { ...F.ha, servers, activeWriter: servers?.activeWriter ?? "PRIMARY" }, servers: { ...F.servers, servers } };
+  out.servers.secondary = { problems: [], database: F.ha.secondary.database, vipHeldHere: false, notCollected: ["CPU"], notCollectedReason: "ช่องทางจำกัด", ...F.servers.secondary, standbyContainer: { state: "running", health: "healthy", restartCount: 0 } };
+  if (variant === "standby_down" || old) {
+    out.ha.replication = { state: "absent", replayLagSeconds: null, replayLagBytes: null, slotActive: false, slotWalStatus: "reserved", primaryInRecovery: false };
+    out.ha.storageSync = {};
+    out.ha.secondary = old ? { state: "unreachable" } : { host: "secondary.synthetic", state: "unreachable", role: "ติดต่อไม่ได้ — ไม่ทราบบทบาท", keepalived: "ไม่ทราบ", nginx: "ไม่ทราบ", vipHeldHere: null, database: null, problems: ["unreachable"], ageSeconds: 7200, lastContactAt: servers.b.lastContactAt };
+    out.ha.vip = { ...F.ha.vip, observedOnSecondary: old ? undefined : null };
+    out.servers.secondary = { ...out.servers.secondary, hostname: old ? null : "secondary.synthetic", state: "unreachable", observedAt: old ? null : servers.b.lastContactAt, database: null, disk: null, memTotalBytes: null, memAvailableBytes: null, standbyContainer: null, vipHeldHere: null, keepalived: old ? null : "ไม่ทราบ", nginx: old ? null : "ไม่ทราบ", problems: old ? undefined : ["unreachable"] };
+  }
+  if (variant === "switched") {
+    out.ha.vip = { ...F.ha.vip, observedOnPrimary: false, observedOnSecondary: true };
+    out.ha.secondary = { ...F.ha.secondary, vipHeldHere: true, database: { ...F.ha.secondary.database, inRecovery: false, timeline: 2 } };
+  }
+  return out;
 }

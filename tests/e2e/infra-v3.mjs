@@ -7,7 +7,7 @@ import { homedir, tmpdir } from "node:os";
 import net from "node:net";
 import { join } from "node:path";
 import { startFakeBackend, token, USERS, userObject } from "./fake-backend.mjs";
-import { fixtures, opsFixtures } from "./infra-fixtures.mjs";
+import { fixtures, opsFixtures, withServerRoles } from "./infra-fixtures.mjs";
 
 const SHOTS = process.argv[2];
 const QUICK = process.argv.includes("--quick");
@@ -28,7 +28,7 @@ const socketPath = join(tmpdir(), `itweb-e2e-v3-${process.pid}.sock`);
 const broker = net.createServer((conn) => conn.once("data", (line) => {
   const { op, args } = JSON.parse(line);
   calls.push(op);
-  const F = { ...opsFixtures(), ...fixtures({ variant }) };
+  const F = withServerRoles({ ...opsFixtures(), ...fixtures({ variant }) }, variant);
   if (op === "domain.policy.save") {
     conn.end(JSON.stringify({ ok: true, data: { version: 1, desired: { ...F["domain.policy"].desired, ...args } } })); return;
   }
@@ -109,6 +109,37 @@ try {
   await size(1440, 950);
   await login();
   await resetPrefs();
+  // ---------------------------------------------------------------- the other server is down, or the roles are switched
+  const serverRoleChecks = async () => {
+    const pages = ["", "/ha", "/servers", "/performance", "/database", "/backup", "/deploy", "/domains", "/diagnostics", "/incidents"];
+    checks.server_roles = {};
+    for (const v of ["standby_down", "standby_down_old_broker", "switched"]) for (const theme of QUICK ? ["light"] : ["light", "dark"]) {
+      variant = v;
+      await setTheme(theme);
+      for (const p of pages) {
+        await go("/dashboard/infrastructure" + p);
+        const loaded = await waitFor("document.querySelector('main h2, main [aria-label=\"สรุปสุขภาพระบบ\"]')", 30);
+        await sleep(1200);
+        if (p === "/servers") { await js("[...document.querySelectorAll('[role=radio], [role=tab]')].find(b => b.innerText === 'Server B').click()"); await sleep(500); }
+        const text = await js("return document.querySelector('main')?.innerText ?? document.body.innerText");
+        const problems = [];
+        if (!loaded || /Application error|เกิดข้อผิดพลาด|client-side exception/.test(await js("return document.body.innerText"))) problems.push("page did not render");
+        if (/\b(undefined|null|NaN|None|Invalid Date)\b/.test(text)) problems.push("raw value: " + text.match(/.{0,30}\b(undefined|null|NaN|None|Invalid Date)\b.{0,20}/)[0]);
+        const px = await overflow(); if (px > 0) problems.push(`overflow ${px}px`);
+        const low = await js(CONTRAST_SCAN); if (low.length) problems.push("contrast " + low.join("; "));
+        if (p === "/ha") {
+          if (v.startsWith("standby_down") && !text.includes("ติดต่อ Server B ไม่ได้")) problems.push("outage not announced");
+          if (v.startsWith("standby_down") && /เขียนได้ \(ไม่อยู่ใน recovery\)/.test(text)) problems.push("unreachable shown as writable");
+          if (v === "switched" && !(/Server B\s*Active/.test(text) && /Server A\s*Standby/.test(text))) problems.push("roles do not follow the databases");
+        }
+        checks.server_roles[`${v}:${theme}:${p || "/"}`] = problems.length ? problems : "ok";
+        if (["", "/ha", "/servers"].includes(p)) await shot(`v6-${v}-${theme}-${(p || "/overview").slice(1)}`, 200);
+      }
+    }
+    variant = "normal";
+    await setTheme("light");
+  };
+  if (process.argv.includes("--roles-only")) { QUICK_SKIP = true; await serverRoleChecks(); checks.console_errors = [...new Set(consoleErrors)].slice(0, 20); }
   if (process.argv.includes("--reduced-only")) { checks.console_errors = []; QUICK_SKIP = true; }
   if (process.argv.includes("--admin-dark-only")) {
     QUICK_SKIP = true;
@@ -331,6 +362,7 @@ try {
     }
   }
   await viewport(null);
+  await serverRoleChecks();
   checks.console_errors = [...new Set(consoleErrors)].slice(0, 20);
   }
   bidi.close();

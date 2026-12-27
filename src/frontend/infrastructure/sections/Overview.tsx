@@ -10,6 +10,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
 import { STATUS_TH, fmtDateTime, fmtPct, fmtRate, statusKey } from "../client";
+import { ROLE_BADGE, SERVER_NAME, flowsFromB, roleText, serverState, type ServerRoles } from "@/lib/infra/serverRoles";
 import { DEFAULT_WIDGETS, useInfra, useInfraCtx, type Prefs, type SectionId } from "../context";
 import { GROUPS, groupStatus, moveId, orderWidgets, rank, summarize, type Comp } from "../overviewModel";
 import {
@@ -23,6 +24,7 @@ type Overview = {
   topology: { nodes: Node[]; edges: Edge[] };
   latest: Record<string, number | boolean | undefined> & { t?: number };
   telemetryAt: string;
+  servers?: ServerRoles;
 };
 type Hist = { points: ({ t: number } & Record<string, number | boolean | undefined>)[]; collectingSince: string | null; intervalSeconds: number; lastSampleAt: string | null };
 type Act = { items: { at: string; source: string; severity: string; title: string; detail: string }[] };
@@ -289,15 +291,20 @@ function buildTopology(data: Overview, domains?: Domains) {
   const wafStatus = waf.length ? groupStatus(waf.map((p) => ({ key: p.domain, label: p.domain, status: p.status, detail: "", source: "", observedAt: null, ageSeconds: null }))) : "not_configured";
   const encrypted = waf.length ? waf.every((p) => p.originEncrypted) : null;
   const rep = c("replication");
-  const streaming = !!rep && rep.status === "healthy" && /streaming/.test(rep.detail);
+  const connected = !!rep && /streaming/.test(rep.detail);
+  const streaming = connected && rep.status === "healthy";
   const vip = node("vip");
+  const a = serverState(data.servers, "a");
+  const b = serverState(data.servers, "b");
+  // Traffic, releases and backups belong to the active server; copies go to the other one.
+  const [active, other] = flowsFromB(data.servers) ? ["secondary", "primary"] : ["primary", "secondary"];
   const names = domains?.current.map((x) => x.domain) ?? [];
   const nodes: TNode[] = [
     { id: "users", label: "ผู้ใช้ / โดเมน", sub: names.length ? `${names.length} ชื่อที่ให้บริการ` : "เว็บไซต์สาธารณะ", status: c("website")?.status ?? "unknown", page: "domains", x: 110, y: 170 },
     { id: "waf", label: "WAF มหาวิทยาลัย", sub: waf.length ? waf.map((p) => p.domain).join(", ") : "ยังไม่มีโดเมนผ่าน WAF", status: wafStatus, page: "domains", x: 380, y: 75 },
     { id: "edge", label: "Production VIP", sub: vip ? (vip.status === "blocked" ? "Nginx · VIP ยังไม่ผ่านการยอมรับ failover" : vip.sub) : "Nginx (TLS)", status: node("nginx")?.status ?? "unknown", page: "domains", x: 380, y: 265 },
-    { id: "primary", label: "PRIMARY", sub: "Active · เขียนข้อมูล", status: c("primary")?.status ?? "unknown", page: "servers", x: 680, y: 170, role: "ACTIVE" },
-    { id: "secondary", label: "SECONDARY", sub: "Hot standby · อ่านอย่างเดียว", status: c("secondary")?.status ?? "unknown", page: "ha", x: 1010, y: 170, role: "STANDBY" },
+    { id: "primary", label: SERVER_NAME.a, sub: roleText(a), status: c("primary")?.status ?? "unknown", page: "servers", x: active === "primary" ? 680 : 1010, y: 170, role: ROLE_BADGE[a.role] },
+    { id: "secondary", label: SERVER_NAME.b, sub: roleText(b), status: c("secondary")?.status ?? "unknown", page: "ha", x: active === "primary" ? 1010 : 680, y: 170, role: ROLE_BADGE[b.role] },
     { id: "backup", label: "Backup เข้ารหัส", sub: c("backup")?.detail?.split("·")[0]?.trim() || "GPG · รายวัน", status: c("backup")?.status ?? "unknown", page: "backup", x: 1010, y: 315 },
     { id: "release", label: "Release (CI/CD)", sub: "อนุมัติ + attestation", status: c("deployment")?.status ?? "unknown", page: "deploy", x: 680, y: 315 },
   ];
@@ -305,12 +312,12 @@ function buildTopology(data: Overview, domains?: Domains) {
     { from: "users", to: "waf", label: "HTTPS", status: waf.length ? wafStatus : "not_configured" },
     { from: "waf", to: "edge", label: encrypted === false ? "HTTP (ไม่เข้ารหัส)" : encrypted ? "HTTPS" : "—", status: encrypted === false ? "degraded" : waf.length ? wafStatus : "not_configured" },
     { from: "users", to: "edge", label: "HTTPS ตรง (IP)", status: edge("public", "nginx")?.status ?? "unknown" },
-    { from: "edge", to: "primary", label: "reverse proxy", status: edge("nginx", "primary")?.status ?? "unknown" },
-    { from: "primary", to: "secondary", label: rep ? `DB streaming · ${rep.detail.match(/lag [^·]+/)?.[0] ?? ""}` : "DB streaming", status: rep?.status ?? "unknown", flowing: streaming, bend: -40 },
-    { from: "primary", to: "secondary", label: "Storage sync", status: c("storage_sync")?.status ?? "unknown", bend: 40 },
-    { from: "primary", to: "backup", label: "backup รายวัน", status: c("backup")?.status ?? "unknown" },
-    { from: "backup", to: "secondary", label: "สำเนา + ตรวจ SHA", status: c("offhost_backup")?.status ?? "unknown" },
-    { from: "release", to: "primary", label: "release ที่อนุมัติ", status: edge("ci", "primary")?.status ?? c("deployment")?.status ?? "unknown" },
+    { from: "edge", to: active, label: "reverse proxy", status: edge("nginx", "primary")?.status ?? "unknown" },
+    { from: active, to: other, label: connected ? `DB streaming · ${rep?.detail.match(/lag [^·]+/)?.[0] ?? ""}` : rep ? "DB ไม่ได้เชื่อมต่อ" : "DB streaming", status: rep?.status ?? "unknown", flowing: streaming, bend: -40 },
+    { from: active, to: other, label: "Storage sync", status: c("storage_sync")?.status ?? "unknown", bend: 40 },
+    { from: active, to: "backup", label: "backup รายวัน", status: c("backup")?.status ?? "unknown" },
+    { from: "backup", to: other, label: "สำเนา + ตรวจ SHA", status: c("offhost_backup")?.status ?? "unknown" },
+    { from: "release", to: active, label: "release ที่อนุมัติ", status: edge("ci", "primary")?.status ?? c("deployment")?.status ?? "unknown" },
   ];
   return { nodes, edges, encrypted, vip };
 }
@@ -415,7 +422,7 @@ function Resources({ latest, view }: { latest: Overview["latest"]; view: Prefs["
     { k: "app_ms", label: "เวลาตอบสนองเว็บ", icon: Timer, v: latest.app_ms as number | undefined, fmt: (n) => `${Math.round(n)} ms` },
   ];
   return (
-    <Card title="ทรัพยากรเครื่องหลัก (PRIMARY)" icon={<Server className="w-4 h-4" />} accent
+    <Card title={`ทรัพยากร ${SERVER_NAME.a}`} icon={<Server className="w-4 h-4" />} accent
       action={view !== "compact" ? <Seg label="ช่วงเวลา" value={ctx.prefs.range} options={RANGES} onChange={(v) => ctx.setPrefs({ range: v })} /> : undefined}>
       <div className="grid gap-3 grid-cols-2 md:grid-cols-4 xl:grid-cols-7">
         {cards.map((c) => {
