@@ -66,9 +66,9 @@ export function renewalSummary(cert: Certificate | undefined) {
 export const TIMER_RESULT_TH: Record<string, string> = { success: "สำเร็จ", failed: "ไม่สำเร็จ", "exit-code": "ไม่สำเร็จ (exit code)", timeout: "หมดเวลา" };
 
 // ---------------------------------------------------------------- domains list
-export type DomainKind = "active" | "serving" | "primary" | "alias" | "pending" | "redirect" | "external";
+export type DomainKind = "active" | "serving" | "primary" | "alias" | "pending" | "redirect" | "external" | "proxy";
 export const KIND_TH: Record<DomainKind, string> = {
-  active: "ที่อยู่เว็บไซต์ที่ใช้งานอยู่", serving: "ให้บริการอยู่", primary: "โดเมนหลัก", alias: "โดเมนสำรอง",
+  active: "ที่อยู่เว็บไซต์ที่ใช้งานอยู่", serving: "ให้บริการอยู่", primary: "โดเมนหลัก", alias: "โดเมนสำรอง", proxy: "ผ่าน WAF / Reverse Proxy",
   pending: "รอเชื่อมต่อ DNS", redirect: "โดเมน Redirect", external: "โดเมนภายนอก",
 };
 export type PlanItem = { domain: string; kind: DomainKind; intent: string };
@@ -77,6 +77,38 @@ export const DOMAIN_PLAN: PlanItem[] = [
   { domain: "sit.rmutt.ac.th", kind: "primary", intent: "วางแผนเป็นโดเมนหลักของเว็บไซต์" },
   { domain: "it.rmutt.ac.th", kind: "external", intent: "เว็บไซต์เดิมให้บริการบน Vercel · วางแผน Redirect ไปโดเมนหลักใหม่ในอนาคต" },
 ];
+
+/** A domain whose DNS points at an upstream reverse proxy (the university WAF) that forwards to this site. */
+export type ProxyRoute = {
+  ok: boolean; status?: number; location?: string | null; locationHost?: string | null; redirectsToIp?: boolean; staysOnDomain?: boolean;
+  servedByCurrentRelease?: boolean | null; edgeAddress?: string | null; error?: string; detail?: string; checkedAt?: string;
+  edgeCertificate?: { issuer: string | null; names: string[]; expiresAt: string; remainingHours: number };
+};
+export type ProxyView = {
+  configured: boolean; trustedPeers: string[]; originScheme: "http" | "https" | null; originEncrypted: boolean | null;
+  dnsPointsElsewhere: boolean; route: ProxyRoute; status: string;
+};
+export type Proxied = ProxyView & { domain: string };
+
+/** Plain-language state of the live route through the proxy. */
+export function proxyRouteState(v: ProxyView | null | undefined): { tone: Tone; label: string; detail: string } {
+  if (!v) return { tone: "unknown", label: "ไม่มีข้อมูล", detail: "" };
+  const r = v.route;
+  if (!v.configured) return { tone: "not_configured", label: "ยังไม่ได้ตั้งค่าที่เครื่องนี้", detail: "เครื่องนี้ยังไม่รับคำขอที่ส่งต่อจาก WAF ของโดเมนนี้" };
+  if (r.error) return { tone: "offline", label: r.error === "tls_verify_failed" ? "ใบรับรองของ WAF ตรวจไม่ผ่าน" : "เข้าเว็บไซต์ผ่านโดเมนนี้ไม่ได้", detail: r.detail ?? "" };
+  if (r.redirectsToIp) return { tone: "degraded", label: "ยังถูกเปลี่ยนไปเลข IP", detail: `เมื่อเข้าผ่านโดเมนนี้ ระบบพาไปที่ ${r.locationHost ?? "ที่อยู่ IP"} แทน` };
+  if (r.servedByCurrentRelease === false) return { tone: "degraded", label: "ไม่ได้มาจากเว็บไซต์นี้", detail: "หน้าที่ได้รับไม่ตรงกับเวอร์ชันที่ใช้งานอยู่บนเครื่องนี้" };
+  if (r.ok) return { tone: "healthy", label: "ใช้งานได้ ชื่อโดเมนคงเดิม", detail: "ผู้ใช้เห็นชื่อโดเมนนี้ตลอด ไม่ถูกเปลี่ยนไปเลข IP" };
+  return { tone: "degraded", label: "เส้นทางยังไม่ผ่าน", detail: r.status ? `ตอบกลับรหัส ${r.status}` : "" };
+}
+
+/** The same URL on another public origin (for showing what to register for a proxied domain). */
+export function onOrigin(url: string | null, domain: string): string | null {
+  const u = publicUrl(url);
+  if (!u || !/^[a-z0-9.-]+$/.test(domain)) return null;
+  const x = new URL(u);
+  return `https://${domain}${x.pathname === "/" ? "" : x.pathname}`;
+}
 
 export type DomainRow = {
   name: string; kind: DomainKind; source: "detected" | "plan"; isIp: boolean;
@@ -88,10 +120,23 @@ const MANAGED_TH: Record<string, string> = { pending_dns: "รอเชื่อ
 
 export function domainRows(input: {
   site: string | null; nginx: { domain: string }[]; managed: Managed[]; cert: Certificate | undefined;
-  endpoints: { ipv4: string }[]; websiteStatus: string | null; plan?: PlanItem[];
+  endpoints: { ipv4: string }[]; websiteStatus: string | null; plan?: PlanItem[]; proxied?: Proxied[];
 }): DomainRow[] {
   const rows: DomainRow[] = [];
   const seen = new Set<string>();
+  for (const px of input.proxied ?? []) {
+    const name = px.domain.toLowerCase();
+    if (seen.has(name) || !px.configured) continue;
+    seen.add(name);
+    const st = proxyRouteState(px);
+    const edge = px.route.edgeCertificate;
+    rows.push({ name, kind: "proxy", source: "detected", isIp: false, status: { tone: st.tone, label: st.label },
+      https: edge ? { tone: edge.remainingHours > 24 * 14 ? "healthy" : "degraded", label: `ใบรับรองของ WAF · เหลือ ${remainingText(edge.remainingHours)}` }
+        : { tone: "unknown", label: "ยังอ่านใบรับรองของ WAF ไม่ได้" },
+      target: "WAF ของมหาวิทยาลัย",
+      note: `DNS ชี้ไปที่ WAF แล้ว WAF ส่งต่อมาที่เครื่องนี้${px.originEncrypted === false ? " · ช่วง WAF → เครื่องนี้ใช้ HTTP (ไม่เข้ารหัส)" : ""}`,
+      url: `https://${name}`, managed: null });
+  }
   const host = siteHost(input.site);
   const https = httpsState(input.cert);
   const endpoint = input.endpoints[0]?.ipv4 ?? null;
@@ -182,7 +227,7 @@ export function publicUrl(raw: string | null | undefined): string | null {
 }
 
 export function serviceGroups(input: {
-  site: string | null; lineCallback: string | null; lineWebhook: string | null; items: ConnItem[];
+  site: string | null; lineCallback: string | null; lineWebhook: string | null; items: ConnItem[]; viaProxy?: string[];
   smtpAuth: { unavailable?: boolean; configured?: boolean } | null; supabaseUrl: string | null;
   dns: { type: string; name: string; value: string; ttl: number }[] | null; dnsNote: string;
 }): ServiceGroup[] {
@@ -194,6 +239,10 @@ export function serviceGroups(input: {
   const smtp = input.smtpAuth?.unavailable ? { tone: "unknown" as Tone, label: "อ่านสถานะไม่ได้" }
     : input.smtpAuth?.configured ? { tone: "healthy" as Tone, label: "ใช้ SMTP จริงแล้ว" } : { tone: "not_configured" as Tone, label: "ยังไม่ได้ตั้งค่า" };
   const change = "ต้องแก้ไขเมื่อเปลี่ยนโดเมนหลัก";
+  // Domains reached through the WAF: the values a provider needs to use them (shown next to the current ones, never instead of them).
+  const via = (input.viaProxy ?? []).filter((dn) => dn !== host);
+  const extra = (label: string, url: string | null, note: string): ServiceRow[] =>
+    via.map((dn) => ({ label: `${label} สำหรับ ${dn}`, value: onOrigin(url, dn), note }));
   return [
     { id: "website", title: "เว็บไซต์", state: null, rows: [
       { label: "Website URL", value: site },
@@ -202,13 +251,16 @@ export function serviceGroups(input: {
     ] },
     { id: "line_login", title: "LINE Login", state: connState(lineLogin), studio: true, afterDomainChange: change, rows: [
       { label: "Callback URL", value: publicUrl(customCallback) ?? input.lineCallback, note: customCallback ? "ค่าที่บันทึกไว้ใน Integration Studio" : "ค่าเริ่มต้นจาก URL ของเว็บไซต์" },
+      ...extra("Callback URL", publicUrl(customCallback) ?? input.lineCallback, "เพิ่มใน LINE Developers Console (เก็บ Callback เดิมไว้ด้วย) ก่อนให้ผู้ใช้เชื่อมบัญชี LINE ผ่านโดเมนนี้"),
     ] },
     { id: "line_messaging", title: "LINE Messaging", state: connState(item("line_messaging")), studio: true, afterDomainChange: change, rows: [
       { label: "Webhook URL", value: input.lineWebhook },
+      ...extra("Webhook URL", input.lineWebhook, "ใช้แทนค่าเดิมได้เมื่อย้ายมาใช้โดเมนนี้เป็นหลัก — LINE ตั้ง Webhook ได้ครั้งละ 1 ค่า ค่าเดิมยังใช้งานได้"),
     ] },
     { id: "supabase", title: "Supabase Auth", state: null, afterDomainChange: "ต้องแก้ Site URL และ Redirect URLs เมื่อเปลี่ยนโดเมนหลัก (ต้องอนุมัติ)", rows: [
       { label: "Site URL", value: site, note: "ค่าที่เว็บไซต์ใช้ — ค่าที่ตั้งใน Supabase Auth จริงดูได้จากผล “ตรวจ DNS” ของโดเมน" },
       { label: "Redirect URLs", value: site ? `${site}/reset-password` : null, note: "หน้าตั้งรหัสผ่านใหม่จากอีเมลรีเซ็ตรหัสผ่าน" },
+      ...via.map((dn) => ({ label: `Redirect URL ที่ต้องเพิ่มสำหรับ ${dn}`, value: `https://${dn}/**`, note: "เพิ่มเฉพาะโดเมนนี้ (ไม่ใช้ *) เมื่อจะตั้งเป็นโดเมนหลัก — ต้องอนุมัติ" })),
       { label: "Project / API URL", value: publicUrl(input.supabaseUrl), note: publicUrl(input.supabaseUrl) ? "ค่าสาธารณะที่เบราว์เซอร์ใช้อยู่แล้ว" : "ไม่แสดง (ไม่ใช่ URL สาธารณะ)" },
     ] },
     { id: "email", title: "Brevo / SMTP", state: null, studio: true, afterDomainChange: "ลิงก์ในอีเมลจะเปลี่ยนตามโดเมนหลักหลัง deploy release ใหม่", rows: [

@@ -54,7 +54,7 @@ export default function DatabaseSection() {
         </div>
       )}
       <div className="grid gap-4 xl:grid-cols-2">
-        <Card title="Streaming replication" icon={<Workflow className="w-4 h-4" />} accent
+        <Card id="replication" title="Streaming replication" icon={<Workflow className="w-4 h-4" />} accent
           action={<Seg label="ช่วงเวลา" value={ctx.prefs.range} onChange={(v) => ctx.setPrefs({ range: v })} options={[{ value: "1h", label: "1 ชม." }, { value: "24h", label: "24 ชม." }, { value: "7d", label: "7 วัน" }]} />}>
           <div className="flex items-center gap-2 mb-3">
             <StatusPill status={x.replication?.state === "streaming" ? "healthy" : "degraded"} label={x.replication?.state ?? "ไม่ทราบ"} live />
@@ -67,14 +67,14 @@ export default function DatabaseSection() {
             <KV rows={[
               ["Replica", db.available && db.replicas.length ? db.replicas.map((r) => `${r.application} (${r.state}, ${r.sync})`).join(", ") : "ไม่พบ replica ที่เชื่อมต่อ"],
               ["Replication slot", slot ? `${slot.name} · ${slot.active ? "active" : "inactive"} · ${slot.walStatus} · ค้าง ${fmtBytes(slot.retainedBytes)}` : "—"],
-              ["Standby", x.standby ? `${x.standby.inRecovery ? "อ่านอย่างเดียว (in recovery)" : "ไม่อยู่ใน recovery!"} · WAL receiver ${x.standby.walReceiver} · timeline ${x.standby.timeline}` : "—"],
-              ["LSN รับ / replay", x.standby ? <span key="l" className={s.mono}>{x.standby.receiveLsn} / {x.standby.replayLsn}</span> : "—"],
+              ["Standby", x.standby ? `${x.standby.inRecovery ? "อ่านอย่างเดียว (in recovery)" : "เขียนได้ (ไม่อยู่ใน recovery)"} · WAL receiver ${x.standby.walReceiver} · timeline ${x.standby.timeline}` : "ไม่ทราบ (ไม่มีรายงานจากเครื่องสำรอง)"],
+              ["LSN รับ / replay", x.standby ? <span key="l" className={s.mono}>{x.standby.receiveLsn ?? "—"} / {x.standby.replayLsn ?? "—"}</span> : "—"],
               ["Container standby", x.standbyContainer ? `${x.standbyContainer.state} / ${x.standbyContainer.health}` : "—"],
               ["ข้อมูลจาก ha-monitor", <Updated key="h" at={x.haGeneratedAt} label="" />],
             ]} />
           </div>
         </Card>
-        <Card title="Storage (ไฟล์ของเว็บไซต์)" icon={<FolderTree className="w-4 h-4" />}>
+        <Card id="storage" title="Storage (ไฟล์ของเว็บไซต์)" icon={<FolderTree className="w-4 h-4" />}>
           {db.available && (
             <table className={s.table}>
               <thead><tr><th>Bucket</th><th>สาธารณะ</th><th>จำนวนไฟล์</th><th>ขนาด</th></tr></thead>
@@ -87,7 +87,7 @@ export default function DatabaseSection() {
               ["ไฟล์บนเครื่องหลัก / สำรอง", `${x.storageConsistency.primaryFiles ?? "—"} / ${x.storageConsistency.secondaryFiles ?? "—"}`],
               ["ไม่ตรง/ขาดหาย", x.storageConsistency.missingOrMismatch ?? "—"],
               ["แถวใน storage.objects", x.storageConsistency.db?.db_rows ?? "—"],
-              ["แถวที่ไม่มีไฟล์ (หลัก / สำรอง)", x.storageConsistency.db ? `${x.storageConsistency.db.rows_missing_file_primary} / ${x.storageConsistency.db.rows_missing_file_secondary}` : "—"],
+              ["แถวที่ไม่มีไฟล์ (หลัก / สำรอง)", x.storageConsistency.db ? `${x.storageConsistency.db.rows_missing_file_primary ?? "—"} / ${x.storageConsistency.db.rows_missing_file_secondary ?? "—"}` : "—"],
               ["ตรวจล่าสุด", fmtDateTime(x.storageConsistency.at)],
             ]} />
           </div>
@@ -103,7 +103,7 @@ export default function DatabaseSection() {
           <StatusPill status="not_configured" />
           <p className={cn("text-sm mt-2", s.text2)}>{x.pooler.detail}</p>
         </Card>
-        <Card title="Supabase Studio">
+        <Card id="supabase" title="Supabase Studio">
           <StatusPill status="healthy" label="เฉพาะ loopback" />
           <p className={cn("text-sm mt-2", s.text2)}>{x.studio.detail}</p>
           <p className={cn("text-[11px] mt-2", s.muted)}>ศูนย์ควบคุมนี้ไม่มีการรัน SQL อิสระ — ข้อมูลบนหน้านี้มาจาก query อ่านอย่างเดียวที่กำหนดไว้ล่วงหน้าใน broker</p>

@@ -10,7 +10,7 @@ import { infraGet } from "../client";
 import { useInfraCtx } from "../context";
 import { CopyButton, Notice } from "../ui";
 import { redirectPreview, ROLLBACK, validDomain, wizardSteps, type StepState, type WizardInput } from "@/lib/infra/domainWizard";
-import { groupSteps } from "@/lib/infra/domainView";
+import { groupSteps, type ProxyView } from "@/lib/infra/domainView";
 
 export type Check = {
   status: string; checks: Record<string, boolean | null>;
@@ -19,6 +19,9 @@ export type Check = {
   tls: { ok: boolean; issuer?: string; expiresAt?: string; remainingHours?: number; error?: string } | null;
   instructions: { ready: boolean; text: string; records?: { type: string; name: string; value: string; ttl: number }[] };
   compatibility: { item: string; current: string | null; ready: boolean | null; action: string }[];
+  /** "proxy": reached through a verified reverse proxy (WAF); direct-DNS rules and certificate requests do not apply. */
+  mode?: "direct" | "proxy" | "proxy_candidate";
+  proxy?: ProxyView | null;
 };
 
 const MARK: Record<StepState, [typeof Circle, string, string]> = {
@@ -80,6 +83,8 @@ export default function DomainWizard(props: Props) {
   const tasks = check?.compatibility.filter((c) => c.ready !== true).map((c) => `- ${c.item}: ${c.action}`).join("\n") ?? "";
   const valid = validDomain(domain, props.approvedSuffixes);
   const redirect = props.currentHost ? redirectPreview(props.currentHost, domain) : null;
+  // Reached through the verified WAF: the certificate is the WAF's, so this wizard's certificate request does not apply.
+  const viaProxy = check?.domain === domain && check.mode === "proxy";
 
   const stepExtra = (id: string) => {
     switch (id) {
@@ -124,8 +129,9 @@ export default function DomainWizard(props: Props) {
       case "activate":
         return (
           <div className="w-full mt-1 space-y-2">
-            <button type="button" className={cn(s.btn, s.btnSm, s.btnDanger)} disabled={!props.activationAvailable || !managed || managed.status === "active"}
-              title={!props.activationAvailable ? props.blockedReason ?? "" : !managed ? "ต้องลงทะเบียนโดเมนก่อน" : undefined}
+            {viaProxy && <Notice tone="info" title="โดเมนนี้ใช้งานผ่าน WAF อยู่แล้ว">ไม่ต้องเปิดใช้งานที่นี่: ใบรับรองของโดเมนนี้อยู่ที่ WAF ของมหาวิทยาลัย และเครื่องนี้รับคำขอจาก WAF ที่ยืนยันแล้ว — ดูผลในแท็บโดเมน</Notice>}
+            <button type="button" className={cn(s.btn, s.btnSm, s.btnDanger)} disabled={viaProxy || !props.activationAvailable || !managed || managed.status === "active"}
+              title={viaProxy ? "ใช้งานผ่าน WAF อยู่แล้ว ไม่ต้องขอใบรับรองที่เครื่องนี้" : !props.activationAvailable ? props.blockedReason ?? "" : !managed ? "ต้องลงทะเบียนโดเมนก่อน" : undefined}
               onClick={() => ctx.runAction({
                 op: "domain.activate", args: { domain }, fresh: true, danger: true, confirmWord: domain, title: `เปิดใช้โดเมน ${domain}`,
                 description: "ตรวจ DNS → ออกใบรับรอง → สร้าง nginx server block → nginx -t → reload → ตรวจ HTTPS; ถ้าขั้นใดล้มเหลวจะถอนกลับอัตโนมัติ",

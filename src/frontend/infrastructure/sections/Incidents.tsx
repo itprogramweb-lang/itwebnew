@@ -4,8 +4,8 @@ import { Bell, BellOff, CheckCheck, History, Mail, MessageCircle } from "lucide-
 import { cn } from "@/lib/utils";
 import s from "../infra.module.css";
 import { STATUS_TH, fmtDateTime } from "../client";
-import { useInfra, useInfraCtx } from "../context";
-import { Card, Empty, ErrorBox, KV, LoadingCards, Notice, PageHeader, Seg, StatusPill, Updated } from "../ui";
+import { useInfra, useInfraCtx, type SectionId } from "../context";
+import { Card, Empty, ErrorBox, KV, LoadingCards, Notice, PageHeader, SearchInput, Seg, StatusPill, Updated } from "../ui";
 
 type Incident = { id: string; key: string; severity: string; server: string; title: string; detail: string; status: string; openedAt: string; resolvedAt: string | null; ackBy: string | null; ackAt: string | null };
 type Data = {
@@ -20,26 +20,59 @@ const RULE_TH: Record<string, [string, string]> = {
   repl_lag_s: ["replication lag เกิน", "วินาที"], cert_min_h: ["ใบรับรองเหลือน้อยกว่า", "ชม."],
 };
 
+type Level = "critical" | "warning" | "info";
+const level = (sev: string): Level => (sev === "critical" || sev === "high" ? "critical" : sev === "warning" || sev === "medium" ? "warning" : "info");
+const LEVEL_ORDER: Record<Level, number> = { critical: 0, warning: 1, info: 2 };
+/** The page that shows the system an incident rule watches. */
+const KEY_PAGE = (key: string): SectionId | null =>
+  /repl|secondary|standby/.test(key) ? "ha" : /backup/.test(key) ? "backup" : /cert|tls|domain/.test(key) ? "domains" : /deploy|release/.test(key) ? "deploy"
+    : /disk|cpu|mem|load/.test(key) ? "performance" : /web|site|app|http/.test(key) ? "servers" : /db|postgres|supabase|storage/.test(key) ? "database" : null;
+
 export default function Incidents() {
   const ctx = useInfraCtx();
   const d = useInfra<Data>("incidents");
-  const [filter, setFilter] = useState<"open" | "all">("open");
+  const [filter, setFilter] = useState<"open" | "resolved" | "all">("open");
+  const [sev, setSev] = useState<"all" | Level>("all");
+  const [q, setQ] = useState("");
   if (d.error && !d.data) return <ErrorBox message={d.error} onRetry={d.refresh} />;
   if (!d.data) return <LoadingCards n={4} />;
   const x = d.data;
-  const items = x.items.filter((i) => filter === "all" || i.status !== "resolved");
+  const term = q.trim().toLowerCase();
+  const items = x.items
+    .filter((i) => filter === "all" || (filter === "resolved" ? i.status === "resolved" : i.status !== "resolved"))
+    .filter((i) => sev === "all" || level(i.severity) === sev)
+    .filter((i) => !term || `${i.title} ${i.detail} ${i.server} ${i.key}`.toLowerCase().includes(term))
+    .sort((a, b) => Number(a.status === "resolved") - Number(b.status === "resolved") || LEVEL_ORDER[level(a.severity)] - LEVEL_ORDER[level(b.severity)] || Date.parse(b.openedAt) - Date.parse(a.openedAt));
   const openCount = x.items.filter((i) => i.status !== "resolved").length;
+  const count = (l: Level) => x.items.filter((i) => i.status !== "resolved" && level(i.severity) === l).length;
   return (
     <div className="space-y-4">
       <PageHeader title="การแจ้งเตือนและเหตุการณ์" subtitle="ระบบประเมินกฎทุก 1 นาที — เปิดเหตุการณ์เมื่อผิดปกติ 2 รอบติดกัน และปิดเองเมื่อกลับเป็นปกติ"
-        actions={<><Updated at={d.at} /><Seg label="ตัวกรอง" value={filter} onChange={setFilter} options={[{ value: "open", label: `เปิดอยู่ (${openCount})` }, { value: "all", label: "ทั้งหมด" }]} /></>} />
-      <Card title="เหตุการณ์" icon={<Bell className="w-4 h-4" />} accent>
+        actions={<Updated at={d.at} />} />
+      <div className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+        {([["critical", "Critical", "offline"], ["warning", "Warning", "degraded"], ["info", "Info", "awaiting_authorization"]] as [Level, string, string][]).map(([l, label, st]) => (
+          <button key={l} type="button" className={s.kpi} data-status={count(l) ? st : "healthy"} aria-pressed={sev === l} onClick={() => setSev(sev === l ? "all" : l)}>
+            <span className={cn("text-[11px] font-medium flex items-center gap-1", s.muted)}><span className={s.kpiDot} aria-hidden />{label} · เปิดอยู่</span>
+            <span className={cn(s.kpiValue, "mt-1 block")}>{count(l)}</span>
+          </button>
+        ))}
+        <div className={s.kpi} data-status="healthy">
+          <span className={cn("text-[11px] font-medium flex items-center gap-1", s.muted)}><span className={s.kpiDot} aria-hidden />คลี่คลายแล้ว</span>
+          <span className={cn(s.kpiValue, "mt-1 block")}>{x.items.filter((i) => i.status === "resolved").length}</span>
+        </div>
+      </div>
+      <Card title="เหตุการณ์" icon={<Bell className="w-4 h-4" />} accent
+        action={<div className="flex flex-wrap items-center gap-2 justify-end">
+          <Seg label="สถานะเหตุการณ์" value={filter} onChange={setFilter} options={[{ value: "open", label: `เปิดอยู่ (${openCount})` }, { value: "resolved", label: "แก้ไขแล้ว" }, { value: "all", label: "ทั้งหมด" }]} />
+          <Seg label="ระดับ" value={sev} onChange={setSev} options={[{ value: "all", label: "ทุกระดับ" }, { value: "critical", label: "Critical" }, { value: "warning", label: "Warning" }, { value: "info", label: "Info" }]} />
+        </div>}>
+        <div className="mb-3 max-w-sm"><SearchInput value={q} onChange={setQ} placeholder="ค้นหาเหตุการณ์ ระบบ หรือรายละเอียด" /></div>
         {items.length === 0 ? (
           <Empty title={filter === "open" ? "ไม่มีเหตุการณ์ที่เปิดอยู่" : "ยังไม่มีเหตุการณ์ที่บันทึก"}>ทุกกฎด้านล่างอยู่ในเกณฑ์ปกติ ณ การประเมินล่าสุด</Empty>
         ) : (
-          <ul className="space-y-2">
+          <ol className={s.timeline}>
             {items.map((i) => (
-              <li key={i.id} className={cn("rounded-xl p-3 flex flex-wrap items-start justify-between gap-3", s.surface2)}>
+              <li key={i.id} className={cn(s.timelineItem, "flex-wrap justify-between")} data-status={i.status === "resolved" ? "healthy" : level(i.severity) === "critical" ? "offline" : level(i.severity) === "warning" ? "degraded" : "awaiting_authorization"}>
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <StatusPill status={i.severity === "critical" || i.severity === "high" ? "offline" : "degraded"} label={i.severity} />
@@ -49,6 +82,7 @@ export default function Incidents() {
                   <div className={cn("text-xs mt-1", s.text2)}>{i.detail}</div>
                   <div className={cn("text-[11px] mt-1", s.muted)}>
                     {i.server} · เปิด {fmtDateTime(i.openedAt)}{i.ackAt && ` · รับทราบโดย ${i.ackBy} ${fmtDateTime(i.ackAt)}`}{i.resolvedAt && ` · คลี่คลาย ${fmtDateTime(i.resolvedAt)}`}
+                    {KEY_PAGE(i.key) && <> · <button type="button" className={cn("font-semibold underline-offset-2 hover:underline", s.accentText)} onClick={() => ctx.navigate(KEY_PAGE(i.key)!)}>ดูระบบที่เกี่ยวข้อง</button></>}
                   </div>
                 </div>
                 {i.status === "open" && (
@@ -58,7 +92,7 @@ export default function Incidents() {
                 )}
               </li>
             ))}
-          </ul>
+          </ol>
         )}
       </Card>
       <div className="grid gap-4 xl:grid-cols-3">

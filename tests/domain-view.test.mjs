@@ -1,7 +1,7 @@
 // Domain & HTTPS page view model (run: node --test tests/*.test.mjs).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { certLife, connectionText, domainRows, groupSteps, historyRows, httpsState, publicUrl, renewalSummary, servedBy, serviceGroups, WIZARD_GROUPS } from "../src/lib/infra/domainView.ts";
+import { certLife, connectionText, domainRows, groupSteps, historyRows, httpsState, onOrigin, proxyRouteState, publicUrl, renewalSummary, servedBy, serviceGroups, WIZARD_GROUPS } from "../src/lib/infra/domainView.ts";
 import { wizardSteps } from "../src/lib/infra/domainWizard.ts";
 
 const H = 3600_000;
@@ -118,4 +118,41 @@ test("history rows come from broker audit titles; nothing is invented", () => {
   assert.equal(rows[1].domain, "w.dept.example");
   assert.equal(rows[1].actor, "s***@x.invalid");
   assert.deepEqual(historyRows([]), []);
+});
+
+// ---------------------------------------------------------------- reverse proxy / WAF (synthetic names from documentation ranges)
+const route = { ok: true, status: 307, location: "https://www.dept.example/login", locationHost: "www.dept.example", redirectsToIp: false, staysOnDomain: true,
+  servedByCurrentRelease: true, edgeAddress: "192.0.2.95", edgeCertificate: { issuer: "Let's Encrypt", names: ["www.dept.example"], expiresAt: "2027-03-05T00:00:00Z", remainingHours: 1900 } };
+const proxied = { domain: "www.dept.example", configured: true, trustedPeers: ["192.0.2.93/32"], originScheme: "http", originEncrypted: false, dnsPointsElsewhere: true, route, status: "healthy" };
+
+test("a domain reached through the WAF is listed once as proxy, with the WAF certificate and the unencrypted hop named", () => {
+  const rows = domainRows({ site: "https://203.0.113.10", nginx: [{ domain: "203.0.113.10" }, { domain: "www.dept.example" }], managed: [], cert,
+    endpoints: [{ ipv4: "203.0.113.10" }], websiteStatus: "healthy", plan: [{ domain: "www.dept.example", kind: "primary", intent: "แผน" }], proxied: [proxied] });
+  const r = rows.filter((x) => x.name === "www.dept.example");
+  assert.equal(r.length, 1);
+  assert.equal(r[0].kind, "proxy");
+  assert.equal(r[0].status.tone, "healthy");
+  assert.match(r[0].https.label, /WAF/);
+  assert.match(r[0].note, /ไม่เข้ารหัส/);
+  assert.equal(rows.find((x) => x.name === "203.0.113.10").kind, "active");
+});
+
+test("the proxy route state says plainly when visitors are still sent to the IP, or the route fails", () => {
+  assert.equal(proxyRouteState(proxied).tone, "healthy");
+  assert.equal(proxyRouteState({ ...proxied, route: { ...route, ok: false, redirectsToIp: true, locationHost: "203.0.113.10" } }).label, "ยังถูกเปลี่ยนไปเลข IP");
+  assert.equal(proxyRouteState({ ...proxied, route: { ok: false, error: "tls_verify_failed" } }).tone, "offline");
+  assert.equal(proxyRouteState({ ...proxied, route: { ...route, servedByCurrentRelease: false } }).tone, "degraded");
+  assert.equal(proxyRouteState({ ...proxied, configured: false }).tone, "not_configured");
+});
+
+test("services show the extra LINE and Supabase values for a proxied domain next to the current ones", () => {
+  const g = serviceGroups({ site: "https://203.0.113.10", lineCallback: "https://203.0.113.10/api/account/line/callback", lineWebhook: "https://203.0.113.10/api/line/webhook",
+    items: [], smtpAuth: null, supabaseUrl: null, dns: null, dnsNote: "", viaProxy: ["www.dept.example"] });
+  const rows = (id) => g.find((x) => x.id === id).rows;
+  assert.equal(rows("line_login")[0].value, "https://203.0.113.10/api/account/line/callback");
+  assert.equal(rows("line_login")[1].value, "https://www.dept.example/api/account/line/callback");
+  assert.equal(rows("line_messaging")[1].value, "https://www.dept.example/api/line/webhook");
+  assert.ok(rows("supabase").some((r) => r.value === "https://www.dept.example/**"));
+  assert.ok(!rows("supabase").some((r) => r.value === "*" || r.value?.includes("*.")), "never a wildcard host");
+  assert.equal(onOrigin("https://203.0.113.10/x?y=1", "bad domain"), null);
 });

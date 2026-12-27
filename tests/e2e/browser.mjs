@@ -1,10 +1,12 @@
 // Browser acceptance for the two workspaces against the synthetic backend (Firefox + geckodriver).
+// Exits 1 when a check fails or the run stops early. Optional third argument: one part only (desktop | small | access).
 // node tests/e2e/browser.mjs <screenshot-dir>   (after the same build as admin-api.mjs)
 import { spawn } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import net from "node:net";
 import { join } from "node:path";
+import { finish } from "./verdict.mjs";
 import { startFakeBackend, token, USERS, userObject } from "./fake-backend.mjs";
 
 const SHOTS = process.argv[2];
@@ -96,6 +98,9 @@ const wd = async (method, path, data) => {
   return json.value;
 };
 
+const PART = process.argv[3];
+if (PART && !["desktop", "small", "access"].includes(PART)) throw new Error("unknown part: " + PART);
+const runs = (part) => !PART || PART === part;
 let session;
 try {
   for (const url of [WD + "/status", APP + "/login"]) for (let i = 0; i < 60; i++) { try { await fetch(url); break; } catch { await sleep(500); } }
@@ -122,6 +127,7 @@ try {
 
   await size(1440, 950);
   await login("super");
+  if (runs("desktop")) {
   await go("/dashboard");
   checks.dashboard_loads = await waitText("ศูนย์จัดการ AI และระบบเชื่อมต่อ");
   const labels = await js("return [...document.querySelectorAll('aside nav a')].map(a => a.innerText.trim())");
@@ -246,11 +252,13 @@ try {
   await sleep(500);
   checks.command_palette = await js("return !!document.querySelector('[aria-label=\"Command palette\"]')");
   await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))");
-  await js("[...document.querySelectorAll('aside button')].find(b => b.innerText.includes('ย่อเมนู')).click()");
+  await js("[...document.querySelectorAll('aside button')].find(b => b.getAttribute('aria-label')?.startsWith('ย่อเมนู')).click()");
   await sleep(500);
   checks.sidebar_collapses = await js("return document.querySelector('aside').offsetWidth < 90");
-  await js("[...document.querySelectorAll('aside button')].find(b => b.title === 'ย่อ/ขยายเมนู').click()");
-  await js("document.querySelector('[aria-label^=\"ธีมปัจจุบัน\"]').click(); ");
+  await js("[...document.querySelectorAll('aside button')].find(b => b.getAttribute('aria-label')?.startsWith('ขยายเมนู')).click()");
+  await js("document.querySelector('[role=radio][aria-label=\"ธีมมืด\"]').click()");
+  await sleep(300);
+  checks.theme_button_switches = await js("return document.querySelector('[data-theme]')?.getAttribute('data-theme') === 'dark'");
   await js("localStorage.setItem('itweb-infra-prefs-v1', JSON.stringify({theme:'dark'}))");
   await go("/dashboard/integrations/providers");
   await waitText("โมเดลหลัก");
@@ -259,6 +267,8 @@ try {
   await shot("desktop-dark-providers");
   await js("localStorage.setItem('itweb-infra-prefs-v1', JSON.stringify({theme:'light'}))");
 
+  }
+  if (runs("small")) {
   overviewEnabled = true; // the monitor fixtures must answer on the small screens too
   for (const [device, width, height] of [["tablet", 820, 1100], ["mobile", 390, 844]]) {
     await size(width, height);
@@ -294,10 +304,17 @@ try {
   }
   checks.phone_pages_overflowing = wide;
   await shot("phone-360");
-  checks.phone_header_fits = await js("const h = document.querySelector('h1'); return h.scrollWidth <= h.clientWidth");
+  checks.phone_header_fits = await js("const h = document.querySelector('h1'); return h.scrollWidth <= h.clientWidth && h.scrollHeight <= h.clientHeight + 1");
+  await js("document.querySelector('[aria-label=\"เปิดเมนู\"]').click()");
+  await sleep(500);
+  checks.phone_theme_in_menu = await js("return [...document.querySelectorAll('aside [role=radio]')].filter(b => b.offsetWidth > 0).length === 3");
+  await shot("phone-360-menu");
   await viewport(null);
   bidi.close();
+  }
 
+  if (runs("access")) {
+  overviewEnabled = true;
   await size(1440, 950);
   // MFA is not forced: an account without a TOTP factor is let in (no notice, no read-only restriction); one with a factor must verify.
   await login("fresh", { aal: "aal1" });
@@ -315,6 +332,7 @@ try {
   await go("/dashboard/integrations");
   checks.non_super_admin_blocked = await waitText("คุณไม่มีสิทธิ์เข้าถึงหน้านี้");
   checks.non_super_admin_page = (await js("return document.body.innerText.slice(0, 120)")).replace(/\n/g, " | ");
+  }
 } catch (error) {
   checks.error = String(error.message);
   checks.page_at_error = (await wd("POST", `/session/${session}/execute/sync`, { script: "return location.pathname + \" :: \" + document.body.innerText.slice(0, 300)", args: [] }).catch(() => "")).replace(/\n/g, " | ");
@@ -327,5 +345,4 @@ try {
   await sleep(1500);
   rmSync(home, { recursive: true, force: true });
 }
-console.log(JSON.stringify(checks, null, 1));
-process.exit(0);
+finish(checks);

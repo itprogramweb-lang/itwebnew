@@ -53,6 +53,7 @@ export async function POST(request: NextRequest) {
     });
 
     await supabase.auth.resetPasswordForEmail(email, {
+      // The canonical site only: Auth ignores a redirect that is not on its allow list and sends the user to the home page.
       redirectTo: buildCanonicalUrl("/reset-password"),
     });
   } catch (error) {
